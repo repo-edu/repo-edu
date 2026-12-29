@@ -105,7 +105,7 @@ async function keepFixture(t: TestContext) {
 
   // Chain 1 (gemini): build commit changes fileA, fix commit changes fileB.
   const build1Message = [
-    "gbx growth-none !B1 redesign(pkg-application): fix create result in build 1",
+    `${seedName}/try-1-build-1 gbx growth-none !B1 redesign(pkg-application): fix create result in build 1`,
     "",
     "gemini-4-neon xhigh",
     "",
@@ -122,7 +122,7 @@ async function keepFixture(t: TestContext) {
   const series1Label = `commit-${build1Sha.slice(0, 6)}`
 
   const fix1Message = [
-    `${series1Label}/commit-audit abx growth-none b1 fix(pkg-application): name refused repository`,
+    `${seedName}/try-1-build-1-audit abx growth-none b1 fix(pkg-application): name refused repository`,
     "",
     "audit, vet: claude-opus-5-5 xhigh",
     "fix: gemini-4-neon xhigh",
@@ -143,7 +143,7 @@ async function keepFixture(t: TestContext) {
     "commit",
     "-q",
     "-m",
-    "abx growth-none !B1 redesign(pkg-application): fix create result in build 2",
+    `${seedName}/try-1-build-2 abx growth-none !B1 redesign(pkg-application): fix create result in build 2`,
   ])
   const build2Sha = await git(copy2Path, ["rev-parse", "HEAD"])
   const series2Label = `commit-${build2Sha.slice(0, 6)}`

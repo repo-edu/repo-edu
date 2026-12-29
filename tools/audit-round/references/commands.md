@@ -300,7 +300,7 @@ parallel design run, joint design save, pick run and commit verification for bot
   its pre-resolved capability tag and `<model> <effort>` record, the current requirements files,
   the original-statements files (empty when none exist) and this call's saved designs in designer
   order. Both phases clear inherited round commit-hook variables (`COMMIT_AUDITOR`, `COMMIT_PHASES`
-  and `COMMIT_SERIES`).
+  and `COMMIT_FORM`).
 - If the picker meets an unresolved product choice, it stops before writing any plan and returns
   `status: "failed"` with the question as `reason` and context in `closingNote`. The user answers
   in a contributing chat, which updates its requirements file in place, and repeats the command.
@@ -652,8 +652,10 @@ the file it took and keeps its numbers and `--model`.
    before the first successful write of `try.json`, the runner removes only the worktrees and
    branches it just made so a retry can use the same names. A continuing try keeps its branches
    and worktrees. After the write, the coders build side by side under
-   `.agents/skills/implement/references/seed-build.md`. Each lands one off-plan `O1` commit in its
-   copy. Each build then runs its own automatic commit series in that copy using
+   `.agents/skills/implement/references/seed-build.md`. The runner checks that each copy
+   lands one build commit with its own `<seed>/try-<n>-build-<i>` opening. The hook writes this
+   opening for the build and adds `-audit` for its fixes and clean records. Each build runs its
+   own automatic commit series in that copy using
    `fileAudit.seedTry.auditors`, `fileAudit.seedTry.vetters`, `implementationAudit.ruler`,
    `implementationAudit.merger` (when two or more parallel audit reports hold findings),
    `implementationAudit.watch` (for each chain's independent glance and watch after a settled fix,

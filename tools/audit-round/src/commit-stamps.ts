@@ -77,20 +77,20 @@ export function reviewTimeLine(ran: Iterable<RanPhase>): string | null {
  * What a round stamps into a commit its fix or clean completion lands: the
  * body's phase lines with their time line, the credited phase's subject mark
  * (from `creditKey`, defaulting to the single-report `audit` slot) and a
- * commit or file round's label, null for a plan round. A run without the
+ * commit or file round's opening, null for a plan round. A run without the
  * credited phase stamps none of them.
  */
 export function commitStamps(
   entries: readonly RunEntry[],
   ran: ReadonlyMap<string, RanPhase>,
   settings: RoundSettings,
-  series: string | null,
+  form: string | null,
   creditKey = slotKey("audit"),
 ):
   | {
       readonly phases: string
       readonly auditor: string | null
-      readonly series: string | null
+      readonly form: string | null
     }
   | undefined {
   const credited = entries.find(
@@ -109,6 +109,6 @@ export function commitStamps(
       run.selection,
       settings,
     ),
-    series,
+    form,
   }
 }

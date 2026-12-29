@@ -2,7 +2,7 @@ import type { CommitStamps } from "./commit-msg.js"
 import { commitOnly } from "./git-commit.js"
 import type { OpenDeferral } from "./open-deferrals.js"
 import type { LandedCommit } from "./round-data.js"
-import { targetLabel } from "./round-paths.js"
+import { roundRecordForm } from "./round-paths.js"
 import { parseSubject, type Repository } from "./subject.js"
 import { type AuditTarget, planStem, type RoundContext } from "./target.js"
 
@@ -27,8 +27,7 @@ export type CleanCompletion = {
  * consumed their reasoning. A file audit lands no commit because clean rounds
  * are kept in round data and the file record instead. Plan and commit targets
  * land one empty record in the sole judged repo, or in Repo Edu when both were
- * judged. A plan's record opens with its stem and a commit audit's record opens
- * with its series label.
+ * judged. A clean record opens like a fix on the same target.
  */
 export async function completeClean(
   input: CleanInput,
@@ -54,7 +53,7 @@ export async function completeClean(
     )
   const form =
     "groups" in input
-      ? `${targetLabel(input)}/commit-audit`
+      ? roundRecordForm(input)
       : `${planStem(input.plan)}/${input.roundKind === "planning" ? "plan-audit" : `impl-audit-${input.scope}`}`
   const subject = `${form} ${stamps.auditor} clean: record audit with no findings`
   parseSubject(subject, repository)

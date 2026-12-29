@@ -157,7 +157,7 @@ test("init runs designers independently from requirements, saves designs togethe
       ...f.runtime.env,
       COMMIT_AUDITOR: "stale",
       COMMIT_PHASES: "audit: stale high",
-      COMMIT_SERIES: "commit-abcdef",
+      COMMIT_FORM: "commit-abcdef/commit-audit",
     },
   }
   assert.equal(
@@ -224,7 +224,7 @@ test("init runs designers independently from requirements, saves designs togethe
   for (const entry of designPrompts) {
     assert.equal(entry.auditor, "")
     assert.equal(entry.phases, "")
-    assert.equal(entry.series, "")
+    assert.equal(entry.form, "")
     const parsed = JSON.parse(
       /^Phase arguments \(JSON array\): (.+)$/m.exec(entry.prompt)?.[1] ?? "[]",
     )
@@ -245,7 +245,7 @@ test("init runs designers independently from requirements, saves designs togethe
   ])
   assert.equal(pickPrompts[0].auditor, "")
   assert.equal(pickPrompts[0].phases, "")
-  assert.equal(pickPrompts[0].series, "")
+  assert.equal(pickPrompts[0].form, "")
 
   const calls = (await f.calls()).filter(
     (call) =>

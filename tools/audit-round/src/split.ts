@@ -101,7 +101,7 @@ export type SplitDependencies = {
 }
 
 /** A commit whose environment carries no round's stamps, so its own record stands. */
-const ownRecord: CommitStamps = { auditor: null, phases: null, series: null }
+const ownRecord: CommitStamps = { auditor: null, phases: null, form: null }
 
 /** Run one pnpm command in Repo Edu and return its output when it fails. */
 export async function runCheck(

@@ -14,7 +14,7 @@ test("round stamps compose with the derived sequence and retain every finding", 
     auditor: "otx",
     phases:
       "audit, rebut: gpt-6-astra xhigh\nvet: claude-fable-5-1 high\nfix: gpt-6-astra high",
-    series: null,
+    form: null,
   }
   assert.equal(
     stampCommitMessage(
@@ -71,7 +71,7 @@ test("round stamps compose with the derived sequence and retain every finding", 
     stampCommitMessage(
       step,
       "repo-edu",
-      { auditor: "otx", phases: null, series: null },
+      { auditor: "otx", phases: null, form: null },
       areaKinds,
     ),
     step,
@@ -81,7 +81,7 @@ test("round stamps compose with the derived sequence and retain every finding", 
       stampCommitMessage(
         step.replace("gpt medium", "gpt high"),
         "repo-edu",
-        { auditor: "otx", phases: null, series: null },
+        { auditor: "otx", phases: null, form: null },
         areaKinds,
       ),
     /disagree/,
@@ -104,7 +104,7 @@ test("a seed build credits its coder and its audit records credit the round", ()
     auditor: "abx",
     phases:
       "audit: claude-opus-5 xhigh\nfix: gpt-6-astra high\nAudit took 3 min.",
-    series: null,
+    form: null,
   }
   const subject = `${build} oth growth-low fix(x): s`
   assert.equal(
@@ -151,7 +151,7 @@ test("a commit round's label opens every record its fix lands, in place of any f
   const stamps = {
     auditor: "otx",
     phases: "audit, rebut: gpt-6-astra xhigh\nfix: gpt-6-astra high",
-    series: "commit-83bde0+3095d1",
+    form: "commit-83bde0+3095d1/commit-audit",
   }
   for (const repository of ["repo-edu", "plan"] as const) {
     const finding = repository === "repo-edu" ? codeFinding : planFinding
@@ -195,7 +195,7 @@ test("a file round's label opens every fix commit it lands, in place of any form
     auditor: "abx",
     phases:
       "audit, vet: claude-opus-5-5 xhigh\nfix: gemini-4-neon xhigh\nAudit and vet took 10 min.",
-    series: "file-roster.ts-58b58",
+    form: "file-roster.ts-58b58/file-audit",
   }
   const expected = message(
     "file-roster.ts-58b58/file-audit abx growth-none c1 fix(pkg-domain): s",
@@ -246,7 +246,7 @@ test("a file round's label opens every fix commit it lands, in place of any form
       stampCommitMessage(
         message("o growth-none fix(pkg-domain): s", codeFinding),
         "repo-edu",
-        { ...stamps, series: "file-bad" },
+        { ...stamps, form: "file-bad/file-audit" },
         areaKinds,
       ),
     /file-audit label file-bad/,
@@ -258,7 +258,7 @@ test("round stamps replace the whole opening model record and time line without 
     auditor: "ath",
     phases:
       "audit: claude-fable-5-1 high\nvet, fix: gpt-6-astra high\nAudit and vet took 7 min.",
-    series: null,
+    form: null,
   }
   const previous =
     "audit: claude-fable-5-1 medium\nvet, fix: gpt-6-astra medium\nAudit and vet took 9 min."

@@ -180,7 +180,7 @@ async function gitSubject(cwd: string, sha: string): Promise<string> {
 
 /**
  * Rebuild a commit target's advancing groups from its current groups and any
- * newly landed round commits, omitting clean records (`C2`) because they change
+ * newly landed round commits, omitting clean records because they change
  * no file and refreshing each repository's `startingHead`.
  */
 export async function advanceCommitTarget(
@@ -210,7 +210,7 @@ export async function advanceCommitTarget(
     await Promise.all(
       landed.map(async (commit) => {
         const subject = await readSubject(root(commit.repository), commit.sha)
-        return parseSubject(subject, commit.repository).class === "C2"
+        return parseSubject(subject, commit.repository).severity === "clean"
           ? []
           : [commit]
       }),

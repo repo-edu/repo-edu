@@ -210,8 +210,9 @@ Skipped phases leave gaps.
   Group labels join with `+` in repository order.
 - Later rounds of a commit series keep the original label, while the audit report's target names
   the advancing exact set.
-- The same label opens every record the series' rounds land, under
-  [After the fix](rounds.md#after-the-fix).
+- Outside a seed try, the same label opens every record the series lands. A try chain keeps
+  the label for its evidence but opens its [records](rounds.md#after-the-fix) with
+  `<seed>/try-<n>-build-<i>-audit` so they stay recognisable after `keep`.
 - A file target uses `fileAuditLabel`, opening with `file-` followed by the percent-encoded
   filename and five hash characters, as `file-roster.ts-58b58`. That file-audit label opens every
   Repo Edu fix commit a file round lands.

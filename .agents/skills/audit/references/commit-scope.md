@@ -36,12 +36,13 @@ Check three facts before auditing:
   would be judged as the range's work. Dirty untouched files do not block. On
   failure, name the repo and dirty touched paths and stop.
 - Every current commit in each group is reachable from that repo's `HEAD`.
-- No commit in `originalCommits` carries a plan stem. Earlier `commit-audit`
-  records open with a series label rather than a stem, and earlier fixes already
-  passed validation. Plan-stem commits belong to plan-scoped rounds: name them,
-  state they are out of scope and stop. Continue only on the user's explicit
-  word, leaving named commits out of the coverage table while judging their
-  touched files like other read code.
+- No commit in `originalCommits` carries a plan stem. A series label and the
+  [try form](../../../../glossaries/audit-round.md#seed-tries) carry no plan
+  stem. This holds for a build and its audits even when a plan shares the
+  seed's name. Earlier fixes already passed validation. Plan-stem commits
+  belong to plan-scoped rounds. Name them, state they are out of scope and
+  stop. Continue only on the user's explicit word, leaving named commits out
+  of the coverage table while judging their touched files like other read code.
 
 ## Baseline
 
@@ -105,12 +106,17 @@ with each `startingHead`; see
 
 ## Record
 
-Every commit a commit-scoped round lands takes the commit-audit form
-(`<label>/commit-audit` plus tag, burden mark, severity sequence and kind).
-Write from the tag onward (such as `abx growth-none docs(claude): …`): the hook
-prepends `<label>/commit-audit` in place of any opening form so the label is
-never typed and the log links records to audited commits. Case:
-`commit-audit-form` in `../plan/CASES.md`.
+Write the subject from the tag onward. The hook replaces any opening with
+the one the runner supplies so the log ties each record to its target.
+
+- Outside a seed try, records open with `<label>/commit-audit`. See
+  `commit-audit-form` in `../plan/CASES.md`.
+- In a seed try, records open with `<seed>/try-<n>-build-<i>-audit`. The
+  series label still names the round files. See `seed-try-form` in
+  `../plan/CASES.md`.
+
+A fix carries the tag, burden mark, severity sequence and kind after the
+opening.
 
 Land one record per judged repo with accepted findings and none without (a
 both-repo round defers nothing between them), using **Finding metadata** and
@@ -122,8 +128,8 @@ This round is neither a plan nor a chat. Name the finding in the handoff (for
 a chat if wording, for a plan otherwise) and omit it from the record. If all
 accepted findings are listed-file, land no record.
 
-A clean round (direct clean or all findings dropped) lands one empty
-`commit-audit ... clean` record under the single-placement rule in
+A clean round (direct clean or all findings dropped) lands one empty record
+with the same opening, the tag and `clean` under the single-placement rule in
 [Shared implementation forms](../../../references/implementation-protocol.md#shared-implementation-forms)
 (sole judged repo, or Repo Edu when both were judged). Clean records change no
 file and never join later audited sets.

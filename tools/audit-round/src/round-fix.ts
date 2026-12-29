@@ -19,7 +19,7 @@ import type {
   LandedRecord,
   RoundDependencies,
 } from "./round-dependencies.js"
-import { targetLabel } from "./round-paths.js"
+import { roundRecordForm } from "./round-paths.js"
 import type { Review } from "./round-review.js"
 import {
   contestScope,
@@ -39,10 +39,10 @@ import type { RulingInput, RulingQuestion } from "./ruling-wait.js"
 import type { Assistant } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
 import {
+  hasSubjectForm,
   parseSubject,
   planForm,
   type Repository,
-  seriesLabel,
 } from "./subject.js"
 import {
   type AuditTarget,
@@ -302,15 +302,14 @@ export async function runFix(
   let commits: readonly LandedCommit[] = landed
     .flat()
     .map(({ repository, sha }) => ({ repository, sha }))
-  // A commit belongs to the round when it opens with the round's own form: a
-  // plan round's stem or a commit/file round's label. Another plan's round,
-  // another series and hand-run work carry another form or none.
+  // Plan rounds match the plan stem. Other rounds match the exact opening
+  // supplied to the hook so a sibling build's fixes stay out.
   const belongsToRound =
     "plan" in input
       ? (record: LandedRecord) =>
           planForm(record.subject)?.stem === planStem(input.plan)
       : (record: LandedRecord) =>
-          seriesLabel(record.subject) === targetLabel(input)
+          hasSubjectForm(record.subject, roundRecordForm(input))
   // A fix may commit before it fails, is interrupted or asks for a ruling.
   // Read its records after every invocation so every exit retains the same
   // exact scope evidence as a finished fix.

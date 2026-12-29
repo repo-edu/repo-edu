@@ -1083,7 +1083,6 @@ Needs a plan: yes. The result shape read by callers must change.
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 subject:
                   "gbh growth-none !B1 redesign(pkg-application): build in gemini copy",
               },
@@ -1111,7 +1110,6 @@ Needs a plan: yes. The result shape read by callers must change.
               {
                 commits: [
                   {
-                    roundStamp: false,
                     subject:
                       "abh growth-none !B1 redesign(pkg-application): build in claude copy",
                   },
@@ -3300,7 +3298,6 @@ test("parallel seed-try emits Level-1 chain-1..chain-2 lanes with auditor positi
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 subject:
                   "gbh growth-none !B1 redesign(pkg-application): build 1",
               },
@@ -3310,7 +3307,6 @@ test("parallel seed-try emits Level-1 chain-1..chain-2 lanes with auditor positi
           claude: {
             commits: [
               {
-                roundStamp: false,
                 subject:
                   "abh growth-none !B1 redesign(pkg-application): build 2",
               },

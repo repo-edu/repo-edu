@@ -258,7 +258,7 @@ export function latestChainWatch(
 
 /**
  * Glance decision for one seed-try build chain. Counts each file-changing
- * `commit-audit` fix (`C1`) of this series once per primary area with an A–C
+ * audit fix (`T2`) of this build once per primary area with an A–C
  * non-deferred correction, strictly after the chain's latest admitted watch
  * head or from the build commit on green when none applies.
  */
@@ -284,8 +284,7 @@ export function chainGlanceDecision(
             head: recorded.head,
             displayHead: shortSha(recorded.head),
           },
-    isEligibleCommit: (commit) =>
-      commit.parsed !== null && isChainCorrection(commit, label, data.anchor),
+    isEligibleCommit: isChainCorrection,
   })
 }
 

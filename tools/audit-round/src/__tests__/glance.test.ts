@@ -506,8 +506,11 @@ function chainSha(prefix: string, digit: string): string {
   return `${prefix}${digit.repeat(40 - prefix.length)}`
 }
 
+const auditForm = "create-result/try-1-build-1-audit"
+const siblingForm = "create-result/try-1-build-2-audit"
+
 function chainFix(
-  label: string,
+  form: string,
   area = "pkg-application",
   severity = "B1",
   tier = "B",
@@ -515,15 +518,15 @@ function chainFix(
   files: string[] = ["packages/application/src/core.ts"],
 ) {
   return commit(
-    `${label}/commit-audit otx growth-none ${severity} fix(application): fix ${area}`,
+    `${form} otx growth-none ${severity} fix(application): fix ${area}`,
     bullet(`area:${area}`, tier, tokens),
     files,
   )
 }
 
-function chainBuild(area = "pkg-application") {
+function chainBuild(area = "pkg-application", build = 1) {
   return commit(
-    "gbx growth-none b1 fix(application): initial seed build",
+    `create-result/try-1-build-${build} gbx growth-none b1 fix(application): initial seed build`,
     bullet(`area:${area}`, "B"),
     ["packages/application/src/core.ts"],
   )
@@ -536,10 +539,10 @@ test("chain glance triggers on the recorded three-fix sequence while its two-fix
   const fix2 = chainSha("48b4f0", "2")
   const fix3 = chainSha("464f3b", "3")
   const fullLog2: LogCommit[] = [
-    { ...chainFix(label2), sha: fix3 },
-    { ...chainFix(label2), sha: fix2 },
-    { ...chainFix(label2), sha: fix1 },
-    { ...chainBuild(), sha: build2 },
+    { ...chainFix(siblingForm), sha: fix3 },
+    { ...chainFix(siblingForm), sha: fix2 },
+    { ...chainFix(siblingForm), sha: fix1 },
+    { ...chainBuild("pkg-application", 2), sha: build2 },
   ]
   const rounds2 = groupRoundEntries("commit", [
     {
@@ -560,6 +563,7 @@ test("chain glance triggers on the recorded three-fix sequence while its two-fix
     computeChainEpisode(
       fullLog2.slice(2),
       label2,
+      siblingForm,
       build2,
       rounds2.slice(0, 1),
       chainAreas,
@@ -576,6 +580,7 @@ test("chain glance triggers on the recorded three-fix sequence while its two-fix
     computeChainEpisode(
       fullLog2.slice(1),
       label2,
+      siblingForm,
       build2,
       rounds2.slice(0, 2),
       chainAreas,
@@ -586,7 +591,14 @@ test("chain glance triggers on the recorded three-fix sequence while its two-fix
   assert.match(after2.text, /area:pkg-application 2/)
 
   const after3 = chainGlanceDecision(
-    computeChainEpisode(fullLog2, label2, build2, rounds2, chainAreas),
+    computeChainEpisode(
+      fullLog2,
+      label2,
+      siblingForm,
+      build2,
+      rounds2,
+      chainAreas,
+    ),
     rounds2,
   )
   assert.equal(after3.due, true)
@@ -601,8 +613,8 @@ test("chain glance triggers on the recorded three-fix sequence while its two-fix
   const sibFix1 = chainSha("111111", "1")
   const sibFix2 = chainSha("222222", "2")
   const sibLog: LogCommit[] = [
-    { ...chainFix(label1), sha: sibFix2 },
-    { ...chainFix(label1), sha: sibFix1 },
+    { ...chainFix(auditForm), sha: sibFix2 },
+    { ...chainFix(auditForm), sha: sibFix1 },
     { ...chainBuild(), sha: build1 },
   ]
   const sibRounds = groupRoundEntries("commit", [
@@ -616,24 +628,30 @@ test("chain glance triggers on the recorded three-fix sequence while its two-fix
     },
   ])
   const sibling = chainGlanceDecision(
-    computeChainEpisode(sibLog, label1, build1, sibRounds, chainAreas),
+    computeChainEpisode(
+      sibLog,
+      label1,
+      auditForm,
+      build1,
+      sibRounds,
+      chainAreas,
+    ),
     sibRounds,
   )
   assert.equal(sibling.due, false)
   assert.match(sibling.text, /chain commit-a07910.*area:pkg-application 2/)
 })
 
-test("chain glance keeps independent chains separate and ignores other series labels", () => {
+test("chain glance keeps independent chains separate and ignores a sibling fix recorded in its own rounds", () => {
   const buildSha = chainSha("aaaaaa", "0")
   const label = "commit-aaaaaa"
-  const otherLabel = "commit-bbbbbb"
   const ownFix1 = chainSha("111111", "a")
   const ownFix2 = chainSha("222222", "a")
   const foreignFix = chainSha("333333", "b")
   const log: LogCommit[] = [
-    { ...chainFix(otherLabel), sha: foreignFix },
-    { ...chainFix(label), sha: ownFix2 },
-    { ...chainFix(label), sha: ownFix1 },
+    { ...chainFix(siblingForm), sha: foreignFix },
+    { ...chainFix(auditForm), sha: ownFix2 },
+    { ...chainFix(auditForm), sha: ownFix1 },
     { ...chainBuild(), sha: buildSha },
   ]
   const rounds = groupRoundEntries("commit", [
@@ -651,7 +669,7 @@ test("chain glance keeps independent chains separate and ignores other series la
     },
   ])
   const decision = chainGlanceDecision(
-    computeChainEpisode(log, label, buildSha, rounds, chainAreas),
+    computeChainEpisode(log, label, auditForm, buildSha, rounds, chainAreas),
     rounds,
   )
   assert.equal(decision.due, false)
@@ -672,43 +690,46 @@ test("chain glance handles mixed areas, tiers, reaches, split and unknown areas,
   const log: LogCommit[] = [
     {
       ...commit(
-        `${label}/commit-audit otx growth-high !A1 fix(x): retired second`,
+        `${auditForm} otx growth-high !A1 fix(x): retired second`,
         bullet("area:retired", "A", ratings.replace("developer", "end-user")),
       ),
       sha: split2Sha,
     },
     {
       ...commit(
-        `${label}/commit-audit otx growth-none c2 fix(x): retired and unknown`,
+        `${auditForm} otx growth-none c2 fix(x): retired and unknown`,
         [bullet("area:retired", "C"), bullet("area:missing", "C")].join("\n"),
       ),
       sha: splitSha,
     },
-    { ...chainFix(label, "area-a", "c1", "C", ratings, []), sha: emptyDiffSha },
+    {
+      ...chainFix(auditForm, "area-a", "c1", "C", ratings, []),
+      sha: emptyDiffSha,
+    },
     {
       ...commit(
-        `${label}/commit-audit otx growth-none c1 fix(x): deferred`,
+        `${auditForm} otx growth-none c1 fix(x): deferred`,
         `- [C] [plan:other] ${ratings} Defer: move to plan.`,
       ),
       sha: deferredSha,
     },
     {
       ...commit(
-        `${label}/commit-audit otx growth-none d2 docs(x): wording only`,
+        `${auditForm} otx growth-none d2 docs(x): wording only`,
         [bullet("area:area-a", "D"), bullet("area:area-b", "D")].join("\n"),
       ),
       sha: dOnlySha,
     },
     {
       ...commit(
-        `${label}/commit-audit otx growth-none c2 fix(x): two areas`,
+        `${auditForm} otx growth-none c2 fix(x): two areas`,
         [bullet("area:area-a", "C"), bullet("area:area-b", "C")].join("\n"),
       ),
       sha: multiAreaSha,
     },
     {
       ...commit(
-        `${label}/commit-audit otx growth-none !B1c1d1 fix(x): same area twice plus D`,
+        `${auditForm} otx growth-none !B1c1d1 fix(x): same area twice plus D`,
         [
           bullet("area:area-a", "B", ratings.replace("developer", "end-user")),
           bullet("area:area-a", "C"),
@@ -736,7 +757,7 @@ test("chain glance handles mixed areas, tiers, reaches, split and unknown areas,
   )
 
   const greenDecision = chainGlanceDecision(
-    computeChainEpisode(log, label, buildSha, rounds, chainAreas),
+    computeChainEpisode(log, label, auditForm, buildSha, rounds, chainAreas),
     rounds,
   )
   assert.equal(greenDecision.due, false)
@@ -769,7 +790,14 @@ test("chain glance handles mixed areas, tiers, reaches, split and unknown areas,
     })),
   ])
   const amberDecision = chainGlanceDecision(
-    computeChainEpisode(log, label, buildSha, amberRounds, chainAreas),
+    computeChainEpisode(
+      log,
+      label,
+      auditForm,
+      buildSha,
+      amberRounds,
+      chainAreas,
+    ),
     amberRounds,
   )
   assert.equal(amberDecision.due, true)
@@ -794,19 +822,19 @@ test("chain glance counts duplicate lanes once per commit and ignores clean and 
   }
 
   const log: LogCommit[] = [
-    { ...chainFix(label), sha: fix2Sha },
+    { ...chainFix(auditForm), sha: fix2Sha },
     {
       ...commit(
-        `${label}/commit-audit otx growth-none B1 fix(application): missing bullet`,
+        `${auditForm} otx growth-none B1 fix(application): missing bullet`,
         "",
       ),
       sha: unreadableSha,
     },
     {
-      ...commit(`${label}/commit-audit otx clean: clean pass`, "", []),
+      ...commit(`${auditForm} otx clean: clean pass`, "", []),
       sha: cleanSha,
     },
-    { ...chainFix(label), sha: fix1Sha },
+    { ...chainFix(auditForm), sha: fix1Sha },
     { ...chainBuild(), sha: buildSha },
   ]
   const lane1: CommitRoundData = {
@@ -867,7 +895,14 @@ test("chain glance counts duplicate lanes once per commit and ignores clean and 
     },
   ])
 
-  const ep = computeChainEpisode(log, label, buildSha, rounds, chainAreas)
+  const ep = computeChainEpisode(
+    log,
+    label,
+    auditForm,
+    buildSha,
+    rounds,
+    chainAreas,
+  )
   assert.equal(ep.commits.length, 5)
   assert.notEqual(
     ep.commits.find((c) => c.sha === unreadableSha)?.unreadable,
@@ -888,9 +923,9 @@ test("chain glance handles both thresholds, strict post-head counting, compacted
     ...fixes
       .slice()
       .reverse()
-      .map((sha) => ({ ...chainFix(label), sha })),
+      .map((sha) => ({ ...chainFix(auditForm), sha })),
     { ...chainBuild(), sha: buildSha },
-    { ...chainFix(label), sha: preBuildSha },
+    { ...chainFix(auditForm), sha: preBuildSha },
   ]
   const baseRounds = fixes.map((sha, index) => ({
     ...commitEntry(label, index + 1, "finished"),
@@ -911,7 +946,14 @@ test("chain glance handles both thresholds, strict post-head counting, compacted
     },
   ])
   const sameHeadDecision = chainGlanceDecision(
-    computeChainEpisode(log, label, buildSha, sameHeadRounds, chainAreas),
+    computeChainEpisode(
+      log,
+      label,
+      auditForm,
+      buildSha,
+      sameHeadRounds,
+      chainAreas,
+    ),
     sameHeadRounds,
   )
   assert.equal(sameHeadDecision.due, false)
@@ -952,7 +994,14 @@ test("chain glance handles both thresholds, strict post-head counting, compacted
       ])
       const sliceLog = log.slice(fixes.length - (gradedIndex + 1 + afterCount))
       const decision = chainGlanceDecision(
-        computeChainEpisode(sliceLog, label, buildSha, sliceRounds, chainAreas),
+        computeChainEpisode(
+          sliceLog,
+          label,
+          auditForm,
+          buildSha,
+          sliceRounds,
+          chainAreas,
+        ),
         sliceRounds,
       )
       assert.equal(decision.due, afterCount >= limit, `${grade}/${afterCount}`)
@@ -994,6 +1043,7 @@ test("chain glance handles both thresholds, strict post-head counting, compacted
     computeChainEpisode(
       log.slice(1),
       label,
+      auditForm,
       buildSha,
       failedLaterWatch,
       chainAreas,
@@ -1023,6 +1073,7 @@ test("chain glance handles both thresholds, strict post-head counting, compacted
       computeChainEpisode(
         log.slice(4),
         label,
+        auditForm,
         buildSha,
         offHistoryRounds,
         chainAreas,
@@ -1066,7 +1117,7 @@ test("runChainGlance reads a real copy and try folder and returns the same episo
     await execa("git", ["add", "app.ts"], { cwd: copyRoot })
     await commitFixture(
       copyRoot,
-      `gbx growth-none b1 fix(application): build\n\n${bullet("area:pkg-application", "B")}`,
+      `create-result/try-1-build-1 gbx growth-none b1 fix(application): build\n\n${bullet("area:pkg-application", "B")}`,
     )
     const buildCommit = (
       await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot })
@@ -1085,7 +1136,7 @@ test("runChainGlance reads a real copy and try folder and returns the same episo
       await execa("git", ["add", "app.ts"], { cwd: copyRoot })
       await commitFixture(
         copyRoot,
-        `${label}/commit-audit otx growth-none B1 fix(application): fix ${i}\n\n${body}`,
+        `${auditForm} otx growth-none B1 fix(application): fix ${i}\n\n${body}`,
       )
       head = (await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot }))
         .stdout
@@ -1101,6 +1152,7 @@ test("runChainGlance reads a real copy and try folder and returns the same episo
       copyRoot,
       tryFolder,
       label,
+      auditForm,
       buildCommit,
     })
     assert.equal(result.due, true)
@@ -1129,6 +1181,7 @@ test("runChainGlance reads a real copy and try folder and returns the same episo
         copyRoot,
         tryFolder,
         label,
+        auditForm,
         buildCommit: "deadbeef",
       }),
       /not on HEAD's history/,

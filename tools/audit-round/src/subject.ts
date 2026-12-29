@@ -568,35 +568,16 @@ export function looseRole(line: string): string | null {
   return looseSplit(line)?.role ?? null
 }
 
-/**
- * The label of a commit-audit or file-audit record, or null for any other subject.
- */
-export function seriesLabel(line: string): string | null {
-  const form = looseSplit(line)
-  return form?.role === seriesRole || form?.role === fileAuditRole
-    ? form.stem
-    : null
+/** Match the whole opening so a build cannot also match its audit or a longer number. */
+export function hasSubjectForm(line: string, form: string): boolean {
+  return line.startsWith(`${form} `)
 }
 
-/**
- * The role of a round record that a non-plan label opens. The runner builds
- * every label, and a file audit's label opens with `file-`.
- */
-function seriesRecordRole(
-  series: string,
-): typeof seriesRole | typeof fileAuditRole {
-  return series.startsWith("file-") ? fileAuditRole : seriesRole
-}
-
-/**
- * Open a subject with a commit or file round's record form, in place of any
- * form it opened with. The commit hook writes the round's label this way,
- * so a fix session never types it.
- */
-export function withSeriesForm(line: string, series: string): string {
+/** Replace any opening the session wrote with the form supplied by the runner. */
+export function withSubjectForm(line: string, form: string): string {
   const tokens = line.split(" ")
   const rest = looseSplit(line) === null ? tokens : tokens.slice(1)
-  return [`${series}/${seriesRecordRole(series)}`, ...rest].join(" ")
+  return [form, ...rest].join(" ")
 }
 
 /** Whether the role as written names the initial build of a seed. */

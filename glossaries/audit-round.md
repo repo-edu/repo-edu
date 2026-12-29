@@ -365,7 +365,8 @@ The runner writes the four round reports from phase results.
 - **Build**: one coder's implementation session fixing a seed in its own copy of
   Repo Edu. It follows the implement workflow with the seed as its brief and
   lands one commit without a plan.
-- **Try form**: the opening of a seed try's commit subject. A build uses
+- **Try form**: the opening the hook writes on a seed try's commit. The
+  series label still names the chain's round files and data. A build uses
   `<seed>/try-<n>-build-<i>`. Its audit records add `-audit`. The two numbers
   identify the try and the build even after `keep` copies the commits.
 - **Try chain**: one build's automatic commit series inside a seed try, running

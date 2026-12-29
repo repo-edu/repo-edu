@@ -69,13 +69,13 @@ Stamps the runner supplies:
   round.
 - It replaces the body's opening phase lines and time line with `COMMIT_PHASES` when a round
   supplies it, so a second stamp repeats neither. It requires a model line otherwise.
-- It opens the subject with `<label>/commit-audit` for a commit round's `commit-` label or
-  `<label>/file-audit` for a file round's `file-` label when the runner supplies the label as
-  `COMMIT_SERIES`, in place of any form the subject opened with. The fix session never types the
-  label: a mistyped one would leave the record outside the round without a sign, because a commit
-  or file round may land nothing. The subject is then an audit record, so the other stamps and the
-  derived severity apply to it; a file round lands fix commits in Repo Edu only and admits no
-  `clean` record. A plan round supplies an empty label.
+- The hook replaces any opening with the full `COMMIT_FORM` the runner supplies. A seed build
+  gets `<seed>/try-<n>-build-<i>`. Its fixes and clean records add `-audit`. Other commit rounds
+  get `<label>/commit-audit` and file rounds get `<label>/file-audit`. A plan round clears the
+  variable. The target decides the role because even a seed name can start with `file-`.
+  The session writes from the tag onward. A mistyped opening could silently leave a fix out
+  of its round. A build keeps its single model record. A file round lands fixes only in Repo Edu
+  and admits no `clean` record.
 - Every assistant child carries the round's commit stamps, overriding any inherited ones, so a
   phase that commits records the round that ran rather than whatever started it.
 - The stamps are read when the child starts, from the output's record of the phases that have run.

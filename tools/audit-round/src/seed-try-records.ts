@@ -278,7 +278,7 @@ export const seedTrySeriesSchema = z
     label: z.string().min(1).nullable(),
     /** How a finished chain ended: Rule 2 stop (`complete`) or round cap (`limit`). */
     ending: z.enum(["complete", "limit"]).nullable(),
-    /** Landed Repo Edu fix commits (`C1`) in order, excluding empty clean records (`C2`). */
+    /** Landed Repo Edu fixes in order, excluding empty clean records. */
     commits: z.array(fullCommit),
     /** Finished rounds recorded in `<label>-rounds.json`. */
     rounds: z.number().int().nonnegative(),

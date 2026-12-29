@@ -269,7 +269,7 @@ test("file round allocates files and round data in plan-evidence/file-audits/<so
   assert.equal(run.watch, null)
   assert.equal(run.documents.ruler, null)
   assert.equal(run.target, fileLabel)
-  assert.equal(run.series, fileLabel)
+  assert.equal(run.form, `${fileLabel}/file-audit`)
   assert.equal(run.title, `File audit of ${source} (round 1)`)
   assert.equal(dirname(run.documents.report), folder)
   assert.equal(dirname(run.documents.vets[0]), folder)
@@ -308,7 +308,7 @@ test("file round allocates files and round data in plan-evidence/file-audits/<so
     "audit prompt",
   )
   await recorder.finish({ status: "finished", sessionId: "audit-session" })
-  assert.equal(output.commitStamps()?.series, fileLabel)
+  assert.equal(output.commitStamps()?.form, `${fileLabel}/file-audit`)
   await writeFile(run.documents.report, "# File audit workflow\n")
   output.finish({
     status: "awaiting-ruling",

@@ -97,22 +97,21 @@ The first line of every round names the target it resolved.
    read-only session on the target audit level's `merger` joins findings naming the same cause into
    one numbered list (`-5-merge.<tag>.md`), dropping nothing and naming no user questions. When
    only one report holds findings, no merge runs.
-6. **Fix.** One fixer applies the agreed corrections (from the merged list when a merge ran, or
-   from the sole non-empty report) and lands the record. A planning round and a commit audit of
-   plan-repo commits alone fix on `planningAudit.fixer` in `tools/audit-round/settings.json`. An
-   implementation round fixes on the plan's assigned coder. A commit audit with Repo Edu commits
-   fixes on the first `coders` entry. A commit audit's fix commits open with its series label, as
-   `commit-804833/commit-audit abx pruning-low c3 docs(audit-round): …`; the commit hook writes the
-   label, so the log ties each fix to the commits it audited. Before the fix starts, the runner asks
-   you once for every question the reviews leave. These are the winner of each dispute on a finding
-   whose highest grade is A or B (per disputed finding when a merged entry's disputed findings had
-   different vet panels), each referral no review disputes, each open choice the ruler states and,
-   on a merged round, any fault kept by one report's review and dropped by another's.
-   [Stop and recovery](#stop-and-recovery) item 1 says how you answer. The fix starts
-   with your answers. It stops for your ruling only on a decision it meets in its own work. The fix
-   applies the ruler's winners without judging them again (unless superseded by your winner or
-   keep-and-drop choice). Two revisions the rebuttal agrees with
-   both do not stop the round; the fix picks one.
+6. **Fix.** One fixer applies the agreed corrections (from the merged list when a merge ran, or from
+   the sole non-empty report) and lands the record. A planning round and a commit audit of plan-repo
+   commits alone fix on `planningAudit.fixer` in `tools/audit-round/settings.json`. An
+   implementation round fixes on the plan's assigned coder. A seed try uses the build's coder for
+   its fixes. The hook opens each fix with `<seed>/try-<n>-build-<i>-audit`. Other commit audits
+   with Repo Edu commits use the first `coders` entry. Their fixes open with the series label, as in
+   `commit-804833/commit-audit abx pruning-low c3 docs(audit-round): …`. Before the fix starts, the
+   runner asks you once for every question the reviews leave. These are the winner of each dispute
+   on a finding whose highest grade is A or B (per disputed finding when a merged entry's disputed
+   findings had different vet panels), each referral no review disputes, each open choice the ruler
+   states and, on a merged round, any fault kept by one report's review and dropped by another's.
+   [Stop and recovery](#stop-and-recovery) item 1 says how you answer. The fix starts with your
+   answers. It stops for your ruling only on a decision it meets in its own work. The fix applies
+   the ruler's winners without judging them again (unless superseded by your winner or keep-and-drop
+   choice). Two revisions the rebuttal agrees with both do not stop the round; the fix picks one.
 7. **Glance and watch.** After a finished plan round (or a seed-try build-chain round) with
    findings, the glance decides from the commit record whether a trajectory watch is due, and a due
    watch writes its grade. The watch runs on the `watch` selection of the target work class's audit
@@ -128,7 +127,7 @@ watch. The runner lands its empty
 `clean` record directly, once, in the sole judged repo or in Repo Edu when both repos were judged
 (carrying the tag of the first listed auditor that ran and naming every audit in its commit model
 record on a clean multi-auditor round).
-A commit audit's clean record opens with its series label, as
+A commit audit's clean record uses the same opening as its fixes, as in
 `commit-83bde0+3095d1/commit-audit obx clean: …`, so the log shows that the audit ran. It joins no
 later round's commits, because it changes no file. An automatic series still applies its decision
 rules.

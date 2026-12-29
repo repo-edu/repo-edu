@@ -25,7 +25,7 @@ await appendFile(
     cwd: process.cwd(),
     phases: process.env.COMMIT_PHASES ?? null,
     auditor: process.env.COMMIT_AUDITOR ?? null,
-    series: process.env.COMMIT_SERIES ?? null,
+    form: process.env.COMMIT_FORM ?? null,
     openContests: process.env.COMMIT_OPEN_CONTESTS ?? null,
     cacheLifetime: process.env.CLAUDE_CODE_PROMPT_CACHE_TTL ?? null,
   })}\n`,
@@ -100,7 +100,7 @@ if (assistant === "claude" || assistant === "gemini") {
 }
 await appendFile(
   join(root, "prompts.jsonl"),
-  `${JSON.stringify({ assistant, args, prompt, auditor: process.env.COMMIT_AUDITOR ?? null, phases: process.env.COMMIT_PHASES ?? null, series: process.env.COMMIT_SERIES ?? null })}\n`,
+  `${JSON.stringify({ assistant, args, prompt, auditor: process.env.COMMIT_AUDITOR ?? null, phases: process.env.COMMIT_PHASES ?? null, form: process.env.COMMIT_FORM ?? null })}\n`,
 )
 
 scenario = { ...scenario, ...scenario.assistants?.[assistant] }
@@ -223,10 +223,8 @@ if (scenario.phases !== undefined) {
   }
 }
 
-// The commits skip the hooks, so a round's commit stamps are written here as
-// the hook writes them: the phase lines open the body and a commit round's
-// series label opens the subject in place of any form it opened with. A
-// commit without the round's stamps stands for hand-run work.
+// Simulate the runner's stamps unless the fixture uses the real hook or
+// the commit stands for hand-run work.
 for (const commit of scenario.commits ?? []) {
   const commitCwd = commit.cwd ?? process.cwd()
   const filePaths = commit.files === undefined ? [] : Object.keys(commit.files)
@@ -242,9 +240,9 @@ for (const commit of scenario.commits ?? []) {
       })
     }
   }
-  const stamped = commit.roundStamp !== false
+  const stamped = !commit.useHook && commit.roundStamp !== false
   const phaseStamp = process.env.COMMIT_PHASES?.trim()
-  const series = process.env.COMMIT_SERIES || undefined
+  const form = process.env.COMMIT_FORM || undefined
   const body = [
     ...(!stamped || phaseStamp === undefined ? [] : [phaseStamp]),
     ...(commit.body === undefined ? [] : [commit.body]),
@@ -262,8 +260,7 @@ for (const commit of scenario.commits ?? []) {
       "user.name=Test",
       "-c",
       "user.email=test@example.test",
-      "-c",
-      "core.hooksPath=/dev/null",
+      ...(commit.useHook ? [] : ["-c", "core.hooksPath=/dev/null"]),
       "-c",
       "commit.gpgsign=false",
       "commit",
@@ -271,9 +268,7 @@ for (const commit of scenario.commits ?? []) {
       "--allow-empty",
       "-q",
       "-m",
-      stamped && series !== undefined
-        ? `${series}/${series.startsWith("file-") ? "file-audit" : "commit-audit"} ${unformed}`
-        : subject,
+      stamped && form !== undefined ? `${form} ${unformed}` : subject,
       ...(body.length === 0 ? [] : ["-m", body]),
       ...(filePaths.length > 0 ? ["--", ...filePaths] : []),
     ],

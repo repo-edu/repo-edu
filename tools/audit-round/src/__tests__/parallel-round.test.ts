@@ -2788,14 +2788,14 @@ test("resuming a settled seed-try chain round after a failed series decision car
     }
     await writeFile(sourceFile, "export const v = 0\n")
     const buildSha = await commitFile(
-      "gbh growth-none !B1 redesign(pkg-application): initial seed build",
+      `recover-${mode}/try-1-build-1 gbh growth-none !B1 redesign(pkg-application): initial seed build`,
     )
     const label = `commit-${buildSha.slice(0, 6)}`
     const fixShas: string[] = []
     for (const index of [1, 2, 3]) {
       await writeFile(sourceFile, `export const v = ${index}\n`)
       const sha = await commitFile(
-        `${label}/commit-audit abh growth-none b1 fix(pkg-application): fix ${index}\n\n- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fix ${index}: apply fix ${index}.`,
+        `recover-${mode}/try-1-build-1-audit abh growth-none b1 fix(pkg-application): fix ${index}\n\n- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fix ${index}: apply fix ${index}.`,
       )
       fixShas.push(sha)
     }
@@ -2940,7 +2940,7 @@ test("resuming a settled seed-try chain round after a failed series decision car
       {
         repository: "repo-edu",
         sha: fixShas[2],
-        subject: `${label}/commit-audit abh growth-none b1 fix(pkg-application): fix 3`,
+        subject: `recover-${mode}/try-1-build-1-audit abh growth-none b1 fix(pkg-application): fix 3`,
         message: `- [B] [finding:1] [area:pkg-application] [growth-pattern:none] [reach:developer] [rarity:ordinary] [complexity:none] Fix 3: apply fix 3.`,
       },
     ]

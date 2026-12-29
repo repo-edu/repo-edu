@@ -10,12 +10,14 @@ import {
 } from "node:fs/promises"
 import { join } from "node:path"
 import { type TestContext, test } from "node:test"
+import { fileURLToPath } from "node:url"
 import { execa } from "execa"
 import { executionContext } from "../context.js"
 import {
   readFileAuditRecords,
   writeFileAuditRecord,
 } from "../file-audit-records.js"
+import { runChainGlance } from "../glance.js"
 import { replayRows } from "../replay.js"
 import type { CommitRoundData } from "../round-data.js"
 import { readSeriesRoundData, writeRoundEntries } from "../round-data-files.js"
@@ -334,7 +336,6 @@ test("seed batches share one viewer run and remind about older decisions until k
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 files: {
                   [seedSource]: "export const create = () => 'fixed'\n",
                 },
@@ -501,7 +502,6 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 subject:
                   "gbh growth-none !B1 redesign(pkg-application): fix create result in gemini copy",
               },
@@ -517,7 +517,6 @@ test("file-audit build runs two coders side by side, handles a ruling wait and c
               {
                 commits: [
                   {
-                    roundStamp: false,
                     subject:
                       "abh growth-none !B1 redesign(pkg-application): fix create result in claude copy",
                   },
@@ -690,7 +689,6 @@ test("file-audit build stops on a failed build and continues only the failed ses
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 subject:
                   "gbh growth-none !B1 redesign(pkg-application): fix create result in gemini copy",
               },
@@ -703,7 +701,6 @@ test("file-audit build stops on a failed build and continues only the failed ses
               {
                 commits: [
                   {
-                    roundStamp: false,
                     subject:
                       "abh growth-none !B1 redesign(pkg-application): fix create result after resume",
                   },
@@ -849,7 +846,6 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 subject:
                   "gbh growth-none !B1 redesign(pkg-application): build fix for create-result",
               },
@@ -961,7 +957,7 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
     fixes.map((call) => call.assistant),
     ["gemini"],
   )
-  assert.equal(fixes[0].series, label)
+  assert.equal(fixes[0].form, "create-result/try-1-build-1-audit")
 
   // Round 2 audited [buildCommit, fixSha] with originalCommits: [buildCommit].
   const round2Args = /^Phase arguments \(JSON array\): (.+)$/m.exec(
@@ -997,8 +993,9 @@ test("file-audit build runs a commit series that fixes a B finding with fileAudi
     )
   ).stdout.split("\n")
   assert.equal(copySubjects.length, 3)
-  assert.match(copySubjects[1], new RegExp(`^${label}/commit-audit `))
-  assert.match(copySubjects[2], new RegExp(`^${label}/commit-audit .* clean:`))
+  assert.match(copySubjects[0], /^create-result\/try-1-build-1 /)
+  assert.match(copySubjects[1], /^create-result\/try-1-build-1-audit /)
+  assert.match(copySubjects[2], /^create-result\/try-1-build-1-audit .* clean:/)
   const mainContext = await executionContext(f.repoRoot)
   assert.deepEqual(await replayRows(mainContext), [])
 })
@@ -1056,7 +1053,6 @@ test("file-audit build continues a stopped chain on rerun without rebuilding or 
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 subject:
                   "gbh growth-none !B1 redesign(pkg-application): build fix for create-result",
               },
@@ -1287,7 +1283,6 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 files: {
                   [seedSource]:
                     "export const create = () => ({ ok: false, failedTeams: ['t1'] })\n",
@@ -1520,9 +1515,9 @@ test("file-audit keep covers a kept multi-commit chain, dirty touched files, con
   ).stdout.split("\n")
   assert.equal(
     subjects[0],
-    "gbh growth-none !B1 redesign(pkg-application): fix create result in gemini build",
+    "create-result/try-1-build-1 gbh growth-none !B1 redesign(pkg-application): fix create result in gemini build",
   )
-  assert.match(subjects[1], new RegExp(`^${chain.series.label}/commit-audit `))
+  assert.match(subjects[1], /^create-result\/try-1-build-1-audit /)
   const buildBodyLanded = (
     await execa("git", ["show", "-s", "--format=%b", landedShas[0]], {
       cwd: f.repoRoot,
@@ -1620,7 +1615,6 @@ test("a second build keeps all branches and reports but prints and keeps only th
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 files: {
                   [seedSource]: "export const create = () => 'gemini'\n",
                 },
@@ -1633,7 +1627,6 @@ test("a second build keeps all branches and reports but prints and keeps only th
           claude: {
             commits: [
               {
-                roundStamp: false,
                 files: {
                   [seedSource]: "export const create = () => 'claude'\n",
                 },
@@ -1710,7 +1703,6 @@ test("a second build keeps all branches and reports but prints and keeps only th
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 files: {
                   [seedSource]: "export const create = () => 'gemini-v2'\n",
                 },
@@ -1839,7 +1831,6 @@ test("file-audit build records an interrupted build with exit code 0 and continu
               {
                 commits: [
                   {
-                    roundStamp: false,
                     subject:
                       "gbh growth-none !B1 redesign(pkg-application): fix create result after interrupt",
                   },
@@ -1966,7 +1957,27 @@ test("file-audit build records an interrupted build with exit code 0 and continu
 })
 
 test("file-audit build runs parallel auditors per chain, borrows implementationAudit.merger and converges into try-report", async (t) => {
-  const { f, firstFolder, startCommit, runBuild } = await seedTryCliFixture(t)
+  const { f, firstFolder, startCommit, runBuild, triesRoot } =
+    await seedTryCliFixture(t)
+  const hooks = join(f.root, "try-hooks")
+  await mkdir(hooks)
+  const main = fileURLToPath(new URL("../commit-msg-main.ts", import.meta.url))
+  await writeFile(
+    join(hooks, "commit-msg"),
+    `#!/bin/sh
+git diff --cached --name-only --no-renames -z |
+  "${process.execPath}" --import "${import.meta.resolve("tsx")}" "${main}" repo-edu "$1"
+`,
+    { mode: 0o755 },
+  )
+  await execa("git", ["config", "core.hooksPath", hooks], { cwd: triesRoot })
+  const buildBody = (model: string) =>
+    [
+      `${model} high`,
+      "",
+      "- [B] [area:pkg-application] [growth-pattern:none] [reach:end-user] [rarity:ordinary] [complexity:none] Create result: return failed teams.",
+      "- Burden: unchanged.",
+    ].join("\n")
   const parallelSettings: RoundSettings = {
     ...testSettings,
     implementationAudit: {
@@ -2008,9 +2019,11 @@ test("file-audit build runs parallel auditors per chain, borrows implementationA
           gemini: {
             commits: [
               {
-                roundStamp: false,
+                useHook: true,
+                files: { [seedSource]: "export const build = 1\n" },
                 subject:
-                  "gbh growth-none !B1 redesign(pkg-application): build fix in gemini copy",
+                  "gbh growth-none redesign(pkg-application): build fix in gemini copy",
+                body: buildBody("gemini-4-neon"),
               },
             ],
             stream: await phaseStream(
@@ -2022,9 +2035,11 @@ test("file-audit build runs parallel auditors per chain, borrows implementationA
           claude: {
             commits: [
               {
-                roundStamp: false,
+                useHook: true,
+                files: { [seedSource]: "export const build = 2\n" },
                 subject:
-                  "abh growth-none !B1 redesign(pkg-application): build fix in claude copy",
+                  "abh growth-none redesign(pkg-application): build fix in claude copy",
+                body: buildBody("claude-opus-5-5"),
               },
             ],
             stream: await phaseStream(
@@ -2098,8 +2113,16 @@ test("file-audit build runs parallel auditors per chain, borrows implementationA
           gemini: {
             commits: [
               {
+                roundStamp: false,
                 subject:
-                  "obh growth-none b1 fix(pkg-application): fix merged fault in gemini copy",
+                  "create-result/try-1-build-2-audit obh growth-none b1 fix(pkg-application): sibling fix",
+                body: fixBody,
+              },
+              {
+                useHook: true,
+                files: { [seedSource]: "export const fixed = 1\n" },
+                subject:
+                  "obh growth-none fix(pkg-application): fix merged fault in gemini copy",
                 body: fixBody,
               },
             ],
@@ -2117,8 +2140,10 @@ test("file-audit build runs parallel auditors per chain, borrows implementationA
           claude: {
             commits: [
               {
+                useHook: true,
+                files: { [seedSource]: "export const fixed = 2\n" },
                 subject:
-                  "obh growth-none b1 fix(pkg-application): fix merged fault in claude copy",
+                  "obh growth-none fix(pkg-application): fix merged fault in claude copy",
                 body: fixBody,
               },
             ],
@@ -2181,32 +2206,59 @@ test("file-audit build runs parallel auditors per chain, borrows implementationA
     "seed-try chain merges must use standard round-merge.md",
   )
 
-  // Verify the chain that merged recorded both lane entries and its merge entry in tryFolder.
-  const chainRounds = await Promise.all(
-    record.chains.map((chain) =>
-      readSeriesRoundData(
-        { roundRoot: firstFolder },
-        chain.series.label as string,
+  for (const chain of record.chains) {
+    const opening = `create-result/try-1-build-${chain.index}`
+    const cwd = seedTryCopyPath(f.repoRoot, chain.copy)
+    const { stdout } = await execa(
+      "git",
+      ["log", "--reverse", "--format=%H %s", `${startCommit}..HEAD`],
+      { cwd },
+    )
+    const commits = stdout.split("\n")
+    // The first copy also contains a commit with the other build's opening.
+    if (chain.index === 1) {
+      assert.match(
+        commits[1],
+        /create-result\/try-1-build-2-audit .*: sibling fix$/,
+      )
+      commits.splice(1, 1)
+    }
+    assert.equal(commits.length, 3)
+    const [build, fix, clean] = commits
+    assert.ok(
+      build.startsWith(
+        `${chain.build.commit} ${opening} ${chain.tag} growth-none !B1 `,
       ),
-    ),
-  )
-  const mergedChainRounds = chainRounds.find((rounds) =>
-    rounds.some((round) => round.merge.kind === "finished"),
-  )
-  assert.ok(
-    mergedChainRounds,
-    "expected a chain with a stored merged multi-lane round",
-  )
-  const mergedRound = mergedChainRounds.find(
-    (round) => round.merge.kind === "finished",
-  )
-  assert.equal(mergedRound?.lanes.length, 2)
-  assert.equal(
-    mergedRound?.merge.kind === "finished"
-      ? mergedRound.merge.entry.merger.assistant
-      : null,
-    "codex",
-  )
+      build,
+    )
+    assert.match(
+      fix,
+      new RegExp(`^\\w+ ${opening}-audit \\w+ growth-none b1 fix`),
+    )
+    assert.match(clean, new RegExp(`^\\w+ ${opening}-audit \\w+ clean:`))
+    const fixSha = fix.split(" ")[0]
+    assert.deepEqual(chain.series.commits, [fixSha])
+    assert.ok(chain.build.commit)
+    assert.ok(chain.series.label)
+    const { episode, rounds } = await runChainGlance({
+      copyRoot: cwd,
+      tryFolder: firstFolder,
+      label: chain.series.label,
+      auditForm: `${opening}-audit`,
+      buildCommit: chain.build.commit,
+    })
+    assert.deepEqual(episode.tokens.areas, { "pkg-application": 1 })
+    assert.deepEqual(rounds[0].landedCommits, [
+      { repository: "repo-edu", sha: fixSha },
+    ])
+    assert.deepEqual(rounds[1].landedCommits, [
+      { repository: "repo-edu", sha: clean.split(" ")[0] },
+    ])
+    assert.equal(rounds[0].lanes.length, 2)
+    const merge = rounds[0].merge
+    assert.equal(merge.kind, "finished")
+    assert.equal(merge.entry.merger.assistant, "codex")
+  }
   assert.equal(
     (await execa("git", ["rev-parse", "HEAD"], { cwd: f.repoRoot })).stdout,
     startCommit,
@@ -2272,7 +2324,6 @@ test("file-audit build resumes a parallel chain after a failed fix, honours self
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 subject:
                   "gbh growth-none !B1 redesign(pkg-application): build fix in gemini copy",
               },
@@ -2515,7 +2566,6 @@ test("file-audit build resumes a parallel round after every audit finished using
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 subject:
                   "gbh growth-none !B1 redesign(pkg-application): build fix in gemini copy",
               },
@@ -2701,7 +2751,7 @@ async function seedRetainedTwoFixChain(input: {
   )
   const buildCommit = await commitAll(
     copyPath,
-    `${input.coderTag} growth-none !B1 redesign(pkg-application): build ${input.copyIndex} for ${input.seedName}`,
+    `${input.seedName}/try-1-build-${input.copyIndex} ${input.coderTag} growth-none !B1 redesign(pkg-application): build ${input.copyIndex} for ${input.seedName}`,
   )
   const label = `commit-${buildCommit.slice(0, 6)}`
   const tryFolder = seedTryFolder(input.evidenceRoot, input.seedName, 1)
@@ -2745,7 +2795,7 @@ async function seedRetainedTwoFixChain(input: {
         "commit",
         "-q",
         "-m",
-        `${label}/commit-audit abh growth-none b1 fix(pkg-application): fix ${round}`,
+        `${input.seedName}/try-1-build-${input.copyIndex}-audit abh growth-none b1 fix(pkg-application): fix ${round}`,
         "-m",
         body,
       ],
@@ -2898,7 +2948,6 @@ test("clean build chains, ordinary round-commits and file-audit run all skip gla
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 files: {
                   [seedSource]: "export const create = () => 'clean-build'\n",
                 },
@@ -3155,7 +3204,6 @@ test("sole-fix parallel build chain runs compacted amber then green watches at t
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 files: {
                   [seedSource]: "export const create = () => 'sole-build'\n",
                 },
@@ -3362,7 +3410,6 @@ test("sole-fix parallel build chain runs compacted amber then green watches at t
           gemini: {
             commits: [
               {
-                roundStamp: false,
                 files: {
                   [seedSource]: "export const create = () => 'fresh-build'\n",
                 },
@@ -3909,7 +3956,7 @@ test("red watch pauses only the affected chain, stops a build next batch with ex
   )
   const chain1Build = await commitAll(
     chain1CopyPath,
-    "gbh growth-none !B1 redesign(pkg-application): sibling build",
+    `${seedName}/try-1-build-1 gbh growth-none !B1 redesign(pkg-application): sibling build`,
   )
   const chain2 = await seedRetainedTwoFixChain({
     repoRoot: f.repoRoot,

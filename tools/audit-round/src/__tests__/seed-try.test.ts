@@ -22,7 +22,7 @@ import {
   roundDataFilename,
   writeRoundData,
 } from "../round-data-files.js"
-import { phaseFilename } from "../round-paths.js"
+import { phaseFilename, seedBuildNames } from "../round-paths.js"
 import {
   isCleanWorktree,
   type RunChainRequest,
@@ -304,10 +304,10 @@ Steps:
 `,
   )
 
-  const commitO1 = async (
+  const commitCopy = async (
     copyPath: string,
     fileContent: string,
-    subject = "gbh growth-none B1 redesign(pkg-application): report partial create failures",
+    subject: string,
   ): Promise<string> => {
     await writeFile(join(copyPath, seedSource), fileContent)
     await git(copyPath, ["add", seedSource])
@@ -324,7 +324,7 @@ Steps:
     firstFolder: seedTryFolder(evidenceRoot, seedName, 1),
     context,
     startCommit,
-    commitO1,
+    commitCopy,
   }
 }
 
@@ -458,10 +458,10 @@ test("two coders build and run their chains concurrently in sibling worktrees fr
           peakBuildConcurrency = Math.max(peakBuildConcurrency, activeBuilds)
           if (startedSlots.length === 2) releaseBothBuilds()
           await buildBarrier
-          await f.commitO1(
+          await f.commitCopy(
             input.cwd,
             `export const fix = ${input.number}\n`,
-            `${chain.tag} growth-none B1 redesign(pkg-application): fix ${input.number}`,
+            `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): fix ${input.number}`,
           )
           activeBuilds -= 1
           return { status: "finished", sessionId: `build-${input.number}` }
@@ -628,10 +628,10 @@ test("a build waiting for a ruling does not block the sibling coder or its chain
             if (input.number === 1) {
               // Wait briefly so coder 2 enters its ruling wait first, then finish coder 1 while coder 2 waits.
               await new Promise((resolve) => setTimeout(resolve, 20))
-              await f.commitO1(
+              await f.commitCopy(
                 input.cwd,
                 "export const c1 = true\n",
-                `${chain.tag} growth-none B1 redesign(pkg-application): coder 1 fix`,
+                `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): coder 1 fix`,
               )
               timeline.push("coder-1-built")
               return { status: "finished", sessionId: "session-1" }
@@ -640,10 +640,10 @@ test("a build waiting for a ruling does not block the sibling coder or its chain
               await writeFile(rulingFile, "# Ruling\n\nPick warning text.\n")
               return { status: "needs-ruling", sessionId: "session-2" }
             }
-            await f.commitO1(
+            await f.commitCopy(
               input.cwd,
               "export const c2 = true\n",
-              `${chain.tag} growth-none B1 redesign(pkg-application): coder 2 fix`,
+              `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): coder 2 fix`,
             )
             timeline.push("coder-2-built")
             return { status: "finished", sessionId: "session-2" }
@@ -743,10 +743,10 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
       ): Promise<PhaseResult<"implement">> => {
         runCalls.push(input)
         if (input.number === 1) {
-          await f.commitO1(
+          await f.commitCopy(
             input.cwd,
             "export const coder1 = 1\n",
-            `${chain.tag} growth-none B1 redesign(pkg-application): coder 1 fix`,
+            `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): coder 1 fix`,
           )
           return { status: "finished", sessionId: "session-1" }
         }
@@ -766,10 +766,10 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
           )
           await rm(join(input.cwd, "draft.txt"))
         }
-        await f.commitO1(
+        await f.commitCopy(
           input.cwd,
           "export const coder2 = 2\n",
-          `${chain.tag} growth-none B1 redesign(pkg-application): coder 2 fix`,
+          `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): coder 2 fix`,
         )
         return { status: "finished", sessionId: "session-2" }
       },
@@ -973,7 +973,7 @@ test("a failed build or stopped chain stops the try while the sibling finishes, 
   )
 })
 
-test("build commit verification refuses missing commits, multiple commits and non-O1 subjects", async (t) => {
+test("build commit verification refuses missing commits, multiple commits and subjects outside the requested build", async (t) => {
   const f = await seedTryFixture(t)
   const copyPath = seedTryCopyPath(f.repoRoot, "repo-edu-try-verify-1")
   await fixtureBuildCopy(
@@ -983,43 +983,49 @@ test("build commit verification refuses missing commits, multiple commits and no
     "verify/try-1/build-1",
   )
 
-  // Zero commits.
-  const zero = await verifySeedBuildCommit(copyPath, f.startCommit)
+  const opening = "verify/try-1-build-1"
+  const zero = await verifySeedBuildCommit(copyPath, f.startCommit, opening)
   assert.equal(zero.ok, false)
   if (!zero.ok) assert.match(zero.reason, /without landing a commit/)
 
-  // Plan-step commit (I1) instead of off-plan O1.
-  await f.commitO1(
+  await f.commitCopy(
     copyPath,
     "export const step = 1\n",
     "example/impl-1 gbh feat(pkg-application): wrong class",
   )
-  const planClass = await verifySeedBuildCommit(copyPath, f.startCommit)
+  const planClass = await verifySeedBuildCommit(
+    copyPath,
+    f.startCommit,
+    opening,
+  )
   assert.equal(planClass.ok, false)
   if (!planClass.ok)
-    assert.match(
-      planClass.reason,
-      /class I1.*expected off-plan Repo Edu class O1/,
-    )
+    assert.match(planClass.reason, /must open with verify\/try-1-build-1/)
 
   // Two commits on top of startCommit.
-  await f.commitO1(
+  await f.commitCopy(
     copyPath,
     "export const step = 2\n",
     "gbh growth-none B1 redesign(pkg-application): second commit",
   )
-  const two = await verifySeedBuildCommit(copyPath, f.startCommit)
+  const two = await verifySeedBuildCommit(copyPath, f.startCommit, opening)
   assert.equal(two.ok, false)
   if (!two.ok) assert.match(two.reason, /landed 2 commits/)
 
-  // Reset to startCommit and land one valid O1 commit.
+  // Reset to startCommit and land one valid build commit.
   await git(copyPath, ["reset", "--hard", f.startCommit])
-  const validSha = await f.commitO1(
+  const validSha = await f.commitCopy(
     copyPath,
     "export const ok = true\n",
-    "gbh growth-none !B1 redesign(pkg-application): fix create result",
+    `${opening} gbh growth-none !B1 redesign(pkg-application): fix create result`,
   )
-  const ok = await verifySeedBuildCommit(copyPath, f.startCommit)
+  const sibling = await verifySeedBuildCommit(
+    copyPath,
+    f.startCommit,
+    "verify/try-1-build-2",
+  )
+  assert.equal(sibling.ok, false)
+  const ok = await verifySeedBuildCommit(copyPath, f.startCommit, opening)
   assert.equal(ok.ok, true)
   if (ok.ok) assert.equal(ok.sha, validSha)
 })
@@ -1147,10 +1153,10 @@ test("failed setup frees only the new try's worktrees and branches through the f
       runImplementer: async (
         input: SeedBuildInput,
       ): Promise<PhaseResult<"implement">> => {
-        await f.commitO1(
+        await f.commitCopy(
           input.cwd,
           `export const v = ${input.number}\n`,
-          `${chain.tag} growth-none B1 redesign(pkg-application): fix ${input.number}`,
+          `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): fix ${input.number}`,
         )
         return { status: "finished", sessionId: `session-${input.number}` }
       },
@@ -1333,10 +1339,10 @@ test("a stopped seed build refreshes its model release and tag when its alias re
             effort: input.arguments[2],
           })
           if (input.number === 1) {
-            await f.commitO1(
+            await f.commitCopy(
               input.cwd,
               "export const coder1 = 1\n",
-              `${chain.tag} growth-none B1 redesign(pkg-application): coder 1 fix`,
+              `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): coder 1 fix`,
             )
             return { status: "finished", sessionId: "session-1" }
           }
@@ -1353,10 +1359,10 @@ test("a stopped seed build refreshes its model release and tag when its alias re
               reason: "Transient stream error.",
             }
           }
-          await f.commitO1(
+          await f.commitCopy(
             input.cwd,
             "export const coder2 = 2\n",
-            `${chain.tag} growth-none B1 redesign(pkg-application): coder 2 fix`,
+            `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): coder 2 fix`,
           )
           return { status: "finished", sessionId: "session-2" }
         },
@@ -1471,10 +1477,10 @@ test("a red watch pauses one chain while its sibling finishes, withholds report 
         input: SeedBuildInput,
       ): Promise<PhaseResult<"implement">> => {
         buildCalls.push(input.number)
-        await f.commitO1(
+        await f.commitCopy(
           input.cwd,
           `export const coder = ${input.number}\n`,
-          `${chain.tag} growth-none B1 redesign(pkg-application): coder ${input.number} fix`,
+          `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): coder ${input.number} fix`,
         )
         return { status: "finished", sessionId: `session-${input.number}` }
       },
@@ -1659,10 +1665,10 @@ test("keeping a finished sibling works while another chain is paused on a red wa
         message: async () => {},
         close: () => {},
         runImplementer: async (input) => {
-          await f.commitO1(
+          await f.commitCopy(
             input.cwd,
             `export const keptBuild = ${input.number}\n`,
-            `${chain.tag} growth-none B1 redesign(pkg-application): coder ${input.number} fix`,
+            `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): coder ${input.number} fix`,
           )
           return { status: "finished", sessionId: `session-${input.number}` }
         },
@@ -1776,10 +1782,10 @@ test("a failed sibling wins the stopped try outcome over a red-watch chain", asy
         message: async () => {},
         close: () => {},
         runImplementer: async (input) => {
-          await f.commitO1(
+          await f.commitCopy(
             input.cwd,
             `export const v = ${input.number}\n`,
-            `${chain.tag} growth-none B1 redesign(pkg-application): coder ${input.number} fix`,
+            `${seedBuildNames(tryFolder, chain.index).buildForm} ${chain.tag} growth-none B1 redesign(pkg-application): coder ${input.number} fix`,
           )
           return { status: "finished", sessionId: `session-${input.number}` }
         },

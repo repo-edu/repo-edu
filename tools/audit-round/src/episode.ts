@@ -13,12 +13,12 @@ import {
   type StoredCommitRound,
 } from "./round-data-files.js"
 import {
+  hasSubjectForm,
   looseRole,
   parseSubject,
   planForm,
   type Repository,
   type Subject,
-  seriesLabel,
 } from "./subject.js"
 
 export type Area = {
@@ -220,13 +220,14 @@ export function computeEpisode(
 
 /**
  * Select one seed-try chain's history from its copy's Git log: the original
- * build commit and every distinct Repo Edu commit landed by this label's
- * grouped rounds on the copy's history at or after the build. Unrelated
+ * build commit and the audit records of this build in the labelled rounds
+ * on the copy's history at or after the build. Unrelated
  * intervening commits, other chains and commits before the build are excluded.
  */
 export function chainMembers(
   log: readonly LogCommit[],
   label: string,
+  auditForm: string,
   buildCommit: string,
   rounds: readonly StoredCommitRound[],
 ): {
@@ -254,7 +255,8 @@ export function chainMembers(
   const members = sinceAnchor.filter(
     (commit) =>
       sameHead(commit.sha, buildCommit) ||
-      landedShas.some((sha) => sameHead(commit.sha, sha)),
+      (hasSubjectForm(commit.subject, auditForm) &&
+        landedShas.some((sha) => sameHead(commit.sha, sha))),
   )
   return {
     anchor,
@@ -263,18 +265,9 @@ export function chainMembers(
   }
 }
 
-/**
- * Whether a chain member is an audit correction of `label`, excluding the
- * initial build anchor, clean records and foreign series commits.
- */
-export function isChainCorrection(
-  commit: EpisodeCommit,
-  label: string,
-  buildCommit: string | null,
-): boolean {
-  if (buildCommit !== null && sameHead(commit.sha, buildCommit)) return false
-  if (seriesLabel(commit.subject) !== label) return false
-  return commit.parsed === null || commit.parsed.class === "C1"
+/** Only this chain's fixes count. The build and clean records stay as context. */
+export function isChainCorrection(commit: EpisodeCommit): boolean {
+  return commit.parsed?.class === "T2"
 }
 
 /**
@@ -286,6 +279,7 @@ export function isChainCorrection(
 export function computeChainEpisode(
   log: readonly LogCommit[],
   label: string,
+  auditForm: string,
   buildCommit: string,
   rounds: readonly StoredCommitRound[],
   areas: readonly Area[],
@@ -293,6 +287,7 @@ export function computeChainEpisode(
   const { anchor, history, members } = chainMembers(
     log,
     label,
+    auditForm,
     buildCommit,
     rounds,
   )
@@ -304,7 +299,7 @@ export function computeChainEpisode(
     history,
     members,
     areas,
-    trendFilter: (commit) => isChainCorrection(commit, label, buildCommit),
+    trendFilter: isChainCorrection,
   })
 }
 
@@ -401,6 +396,8 @@ export type ChainEpisodeInput = {
   readonly tryFolder: string
   /** The original commit-series label identifying this chain. */
   readonly label: string
+  /** The opening shared by the build's audit fixes and clean records. */
+  readonly auditForm: string
   /** The build commit anchoring this chain in the copy. */
   readonly buildCommit: string
 }
@@ -427,6 +424,7 @@ export async function readChainEpisode(
     episode: computeChainEpisode(
       log,
       input.label,
+      input.auditForm,
       input.buildCommit,
       rounds,
       loadAreaModel(input.copyRoot).areas,

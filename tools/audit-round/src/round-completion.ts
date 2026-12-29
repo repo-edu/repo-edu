@@ -1,5 +1,5 @@
 import { basename } from "node:path"
-import type { CommitGroup, SeedTryCommitContext } from "./commit-target.js"
+import type { CommitTarget, SeedTryCommitContext } from "./commit-target.js"
 import { formatChainWatchEvidence } from "./episode-watch-evidence.js"
 import { errorMessage } from "./feedback.js"
 import type { FileTarget } from "./file-target.js"
@@ -17,7 +17,11 @@ import type {
   DeferralChainOutcome,
   RoundDependencies,
 } from "./round-dependencies.js"
-import { commitTargetLabel, transcriptNameStart } from "./round-paths.js"
+import {
+  commitTargetLabel,
+  roundRecordForm,
+  transcriptNameStart,
+} from "./round-paths.js"
 import {
   type FailedRound,
   type MultiFileRoundState,
@@ -156,12 +160,11 @@ async function runPlanWatch(
  * the admitted grade, graded copy head and filename onto the fix-owning entry.
  */
 async function runChainWatch(
-  input: RoundContext & {
-    readonly watch: WatchTarget | null
-    readonly originalGroups: readonly [CommitGroup, ...CommitGroup[]]
-    readonly groups: readonly [CommitGroup, ...CommitGroup[]]
-    readonly seedTry: SeedTryCommitContext
-  },
+  input: RoundContext &
+    CommitTarget & {
+      readonly watch: WatchTarget | null
+      readonly seedTry: SeedTryCommitContext
+    },
   commits: readonly LandedCommit[],
   account: RoundAccount,
   dependencies: Pick<
@@ -177,18 +180,13 @@ async function runChainWatch(
     return { grade: carriedWatch?.grade ?? null, storedWatch: carriedWatch }
   const watchRun = watchPhase("seed-try", settings)
   const context = phaseContext(input)
-  const label = commitTargetLabel({
-    roundKind: "implementation",
-    originalGroups: input.originalGroups,
-    groups: input.groups,
-    seedTry: input.seedTry,
-  })
   const buildCommit = input.originalGroups[0].commits[0]
   try {
     const glance = await dependencies.chainGlance({
       copyRoot: context.repoEduRoot,
       tryFolder: input.seedTry.roundFolder,
-      label,
+      label: commitTargetLabel(input),
+      auditForm: roundRecordForm(input),
       buildCommit,
     })
     if (!glance.due)

@@ -110,7 +110,7 @@ Land records under
 [Finding metadata](../../../references/round-protocol.md#finding-metadata) and
 [commit record bullets](../../../references/round-grammar.md#commit-record-bullet)
 (including a clean record after reconciliation). Commit rounds use the
-commit-audit form under
+opening for their target under
 [commit-scope.md#record](../../audit/references/commit-scope.md#record) and
 never apply listed-file findings (name them in the handoff for a chat or plan).
 File rounds follow [file-audit.md#fix](../../audit/references/file-audit.md#fix).

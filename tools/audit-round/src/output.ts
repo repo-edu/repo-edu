@@ -198,8 +198,8 @@ export type Run = {
   readonly target: string
   /** What the stamps call this run's own reading: `round` unless named. */
   readonly span?: string
-  /** A commit series' label opens every record its rounds land. */
-  readonly series?: string
+  /** The full opening the hook writes on a commit or file round's records. */
+  readonly form?: string
   readonly phases: readonly RunEntry[]
   readonly releases: Record<Assistant, ModelReleases>
   readonly paths: RunPaths
@@ -769,7 +769,7 @@ export class RoundOutput<R extends Run = Run> {
       this.run.phases,
       this.ran,
       this.run.settings,
-      this.run.series ?? null,
+      this.run.form ?? null,
       this.commitCredit,
     )
 

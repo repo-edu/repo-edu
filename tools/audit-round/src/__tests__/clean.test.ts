@@ -66,7 +66,7 @@ for (const working of ["plan", "repo-edu"] as const) {
         stampCommitMessage(
           message,
           owner,
-          { auditor: null, phases: null, series: null },
+          { auditor: null, phases: null, form: null },
           new Map(),
         ),
         message,
@@ -228,12 +228,12 @@ for (const { name, args, judged, owner } of [
       `${label}/commit-audit ${recordedTag("codex")} clean: record audit with no findings`,
     )
     // The hook would open it with the same label and change nothing else.
-    for (const series of [null, label])
+    for (const form of [null, `${label}/commit-audit`])
       assert.equal(
         stampCommitMessage(
           message,
           owner,
-          { auditor: null, phases: null, series },
+          { auditor: null, phases: null, form },
           new Map(),
         ),
         message,
@@ -294,7 +294,7 @@ test("clean deferral citations stay in one bullet list", async (t) => {
     {
       auditor: "obx",
       phases: "audit: gpt-6.1-sol xhigh\nAudit took 1 min.",
-      series: null,
+      form: null,
     },
   )
 
@@ -359,7 +359,7 @@ test("clean records share archived and widening plan identities with output file
         report: "/repo/topic-01-2-audit.oth.md",
         judgedRepos: ["plan"],
       },
-      { auditor: null, phases: null, series: null },
+      { auditor: null, phases: null, form: null },
     ),
     /audit's model/,
   )
@@ -384,7 +384,7 @@ test("a clean file audit lands no commit and leaves HEAD unchanged", async (t) =
         "/plan-evidence/file-audits/packages/domain/src/roster.ts/file-roster.ts-58b58-01-2-audit.abx.md",
       judgedRepos: ["repo-edu"],
     },
-    { auditor: null, phases: null, series: null },
+    { auditor: null, phases: null, form: null },
   )
   assert.deepEqual(completion.commits, [])
   assert.match(completion.message, /no commit/)

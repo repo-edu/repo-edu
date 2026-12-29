@@ -83,12 +83,12 @@ thresholds are code because they apply without the user in the loop.
 
 **What counts.**
 
-- Each file-changing audit correction commit for the selected plan (`P2` or `I2`) or build-chain
-  series (`C1` `commit-audit` fix) counts once per area with an A–C correction, across all step
-  scopes of a plan or rounds of a chain. Repo Edu groups by finding area and planning groups by
-  finding section.
-- D-only work, clean records (`C2`), deferral-only records, planned steps and the chain's initial
-  build (`O1`) do not count.
+- Each file-changing audit correction commit for the selected plan (`P2` or `I2`) or the selected
+  build (`T2` with that build's audit opening) counts once per area with an A–C correction across
+  all step scopes of a plan or rounds of a chain. Repo Edu groups by finding area and planning
+  groups by finding section.
+- D-only work, clean records (including `T3`), deferral-only records, planned steps and the chain's
+  initial build (`T1`) do not count.
 - Off-plan work and other plans' audits remain watch evidence on plans but do not advance the
   count. Otherwise maintenance work could trigger a watch on the first audit of a new step scope.
   Build chains exclude unrelated commits outside the chain's build and series records.

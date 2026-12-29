@@ -595,6 +595,7 @@ test("chain watch evidence projects the reduced chain view with the latest fix, 
     .replace("complexity:none", "complexity:low")
   const buildSha = "cef6fc".padEnd(40, "0")
   const label = "commit-cef6fc"
+  const auditForm = "create-result/try-1-build-2-audit"
   const fix1Sha = "7b2d18".padEnd(40, "1")
   const unrelatedSha = "999999".padEnd(40, "9")
   const cleanSha = "48b4f0".padEnd(40, "2")
@@ -604,14 +605,14 @@ test("chain watch evidence projects the reduced chain view with the latest fix, 
   const log: LogCommit[] = [
     {
       ...commit(
-        `${label}/commit-audit otx growth-low b1 redesign(application): latest fix`,
+        `${auditForm} otx growth-low b1 redesign(application): latest fix`,
         bullet("area:area-a", "B", recurring),
       ),
       sha: latestFixSha,
       committedAt: "2026-12-20T12:00:00+00:00",
     },
     {
-      ...commit(`${label}/commit-audit otx clean: clean check`, "", []),
+      ...commit(`${auditForm} otx clean: clean check`, "", []),
       sha: cleanSha,
       committedAt: "2026-12-20T11:00:00+00:00",
     },
@@ -625,7 +626,7 @@ test("chain watch evidence projects the reduced chain view with the latest fix, 
     },
     {
       ...commit(
-        `${label}/commit-audit otx growth-low b1 fix(application): first fix`,
+        `${auditForm} otx growth-low b1 fix(application): first fix`,
         bullet("area:area-a", "B", recurring),
       ),
       sha: fix1Sha,
@@ -633,7 +634,7 @@ test("chain watch evidence projects the reduced chain view with the latest fix, 
     },
     {
       ...commit(
-        "gbx growth-low !A1B1 redesign(application): initial seed build",
+        "create-result/try-1-build-2 gbx growth-low !A1B1 redesign(application): initial seed build",
         [
           bullet(
             "area:area-a",
@@ -800,7 +801,7 @@ test("chain watch evidence projects the reduced chain view with the latest fix, 
     round1,
     otherChainRound,
   ])
-  const ep = computeChainEpisode(log, label, buildSha, rounds, areas)
+  const ep = computeChainEpisode(log, label, auditForm, buildSha, rounds, areas)
   const formatted = formatChainWatchEvidence({
     episode: ep,
     rounds,

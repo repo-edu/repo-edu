@@ -71,6 +71,7 @@ import {
   newestRound,
   phaseFilename,
   roundIdentity,
+  roundRecordForm,
   stepScopeText,
   targetLabel,
   targetRoundFolder,
@@ -1028,7 +1029,7 @@ export async function multiFileRoundRun(
       setup.implementationSeriesScope,
     ),
     target: "plan" in setup ? planStem(setup.plan) : label,
-    ...("plan" in setup ? {} : { series: label }),
+    ...("plan" in setup ? {} : { form: roundRecordForm(setup) }),
     title: continued === null ? title : `${title}, continued`,
     ...(setup.implementationSeriesScope !== undefined &&
     correctionCount !== undefined

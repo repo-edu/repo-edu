@@ -24,9 +24,9 @@ The target ends in `-plan-audit` for a planning round and `-impl-audit-<a>..<b>`
 implementation range. A one-step range repeats its endpoint. Implementer files use `-impl-<step>`,
 so a sorted file list shows a plan's implementer files, implementation audits and plan audits as
 three separate groups. Commit targets begin with `commit-`, so every commit audit sorts together.
-The same label opens every commit the audit lands, as `commit-804833/commit-audit`, so
-`git log --oneline` shows its records beside the audited commits. A clean commit audit lands one
-empty record with the label, so the log shows that the audit ran.
+Outside a seed try, the same label opens every commit the audit lands, as in
+`commit-804833/commit-audit`. A clean commit audit lands one empty record so
+`git log --oneline` shows that the audit ran.
 
 The terminal and log show the round title at the start of the run and again above each later
 phase's start line. The title includes the file round number. For a planning round it also counts
@@ -170,6 +170,10 @@ and kept its audit report on disk, and opens a new round on that file otherwise.
 parallel round that already landed a fix commit, the runner instead refuses the rerun if a required
 report (audit, merge, vet or rebuttal) is missing or the vet panel no longer matches the saved
 reviews.
+
+In a seed try, look for `<seed>/try-<n>-build-<i>` in the Git log. The build's fixes
+and clean records add `-audit`. The round files still use the `commit-` label based on the
+first six characters of the original build commit ID.
 
 Each seed try keeps its runner-written outputs directly in
 `../plan-evidence/file-audits/tries/<seed>/try-<n>/`, never in `../plan-evidence/active/` or

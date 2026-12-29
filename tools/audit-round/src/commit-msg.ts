@@ -8,19 +8,17 @@ import {
   parseSubject,
   type Repository,
   SubjectError,
-  withSeriesForm,
+  withSubjectForm,
 } from "./subject.js"
 
 /**
- * What a round hands the commit hook through the environment: the auditor's
- * tag for a record's subject, the body's phase lines with their time line and,
- * for a commit or file round, its label. A session committing on its own hands
- * it nothing and writes its own tag and model line.
+ * The runner supplies the full opening for a seed build or a commit or file
+ * round. Only rounds supply the auditor's tag and the body's phase lines.
  */
 export type CommitStamps = {
   readonly auditor: string | null
   readonly phases: string | null
-  readonly series: string | null
+  readonly form: string | null
 }
 
 export type CommitAdmission = {
@@ -124,10 +122,8 @@ export function readStepModelRecord(body: string): StepModelRecord {
  * auditor the round holds, every subject parses under the repository's form,
  * a tagged subject's body opens with the model the work ran on, and a
  * single-model record agrees with the tag on the effort. Runner-written settle
- * and ready markers and the user's disprove form have neither. A commit or
- * file round's label opens the subject with the commit-audit or file-audit
- * form, so every commit the round lands is its record. Both are audit records
- * like a plan's. A commit that changes a listed file must carry a step or
+ * and ready markers and the user's disprove form have neither.
+ * A commit that changes a listed file must carry a step or
  * implementation-audit subject, or be an off-plan commit whose graded bullets
  * are all tier D, so a commit audit's or file audit's record is refused one.
  */
@@ -145,10 +141,9 @@ export function stampCommitMessage(
   const trailing = text.endsWith("\n")
   const lines = (trailing ? text.slice(0, -1) : text).split("\n")
   if (text.length === 0) return text
-  // The round supplies its own label. A mistyped one would leave the record
-  // outside the round without a sign, because a commit or file round may land nothing.
+  // Apply the opening before reading the role that selects the other stamps.
   const opening =
-    stamps.series === null ? lines[0] : withSeriesForm(lines[0], stamps.series)
+    stamps.form === null ? lines[0] : withSubjectForm(lines[0], stamps.form)
   const tokens = opening.split(" ")
   const role = looseRole(opening)
   // The tag follows the form when there is one.

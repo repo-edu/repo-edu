@@ -52,19 +52,19 @@ for (const auditor of ["claude", "codex"] as const) {
         assert.equal(invocations[3].args.includes("resume"), false)
         // The fix commits the round, so it carries the round's commit stamps:
         // the phases grouped by what they ran on, the auditor's capability
-        // tag and an empty series label, which keeps the plan round's records
+        // tag and an empty form, which keeps the plan round's records
         // in its plan form. The phase reports take precedence over the
         // startup settings.
         const stamps = {
           phases: recordedFixStamp(auditor),
           auditor: recordedTag(auditor),
-          series: "",
+          form: "",
         }
         assert.deepEqual(
           {
             phases: invocations[3].phases,
             auditor: invocations[3].auditor,
-            series: invocations[3].series,
+            form: invocations[3].form,
           },
           stamps,
         )

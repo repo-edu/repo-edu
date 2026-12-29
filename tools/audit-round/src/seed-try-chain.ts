@@ -125,8 +125,7 @@ async function readCommitSubject(cwd: string, sha: string): Promise<string> {
 }
 
 /**
- * Collect unique Repo Edu fix commits (`C1`) landed across retained rounds in
- * round and commit order, omitting empty clean records (`C2`).
+ * Collect unique Repo Edu fixes in round and commit order, skipping clean records.
  */
 export async function seriesFixCommits(
   copyRoot: string,
@@ -147,7 +146,7 @@ export async function seriesFixCommits(
   const fixes: string[] = []
   for (const sha of unique) {
     const subject = await readSubject(copyRoot, sha)
-    if (parseSubject(subject, "repo-edu").class !== "C2") fixes.push(sha)
+    if (parseSubject(subject, "repo-edu").severity !== "clean") fixes.push(sha)
   }
   return fixes
 }

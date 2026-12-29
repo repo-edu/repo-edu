@@ -1,5 +1,5 @@
 import { realpath, stat } from "node:fs/promises"
-import { basename, dirname, join, resolve } from "node:path"
+import { basename, join, resolve } from "node:path"
 import { execa } from "execa"
 import { isInterruptedSignal } from "./assistant-process.js"
 import type { ExecutionContext } from "./context.js"
@@ -7,6 +7,7 @@ import { errorMessage, type ModelReleases } from "./feedback.js"
 import { implementationIdentity } from "./implement-output.js"
 import type { PhaseResult, SeedBuildInput } from "./phase.js"
 import type { StoredCommitRound } from "./round-data-files.js"
+import { seedBuildNames } from "./round-paths.js"
 import {
   type readSeedTryForBuild,
   type SeedTryChain,
@@ -30,7 +31,7 @@ import {
 } from "./seed-try-report.js"
 import type { Assistant } from "./selection.js"
 import type { RoundSettings } from "./settings.js"
-import { parseSubject, SubjectError } from "./subject.js"
+import { hasSubjectForm, parseSubject, SubjectError } from "./subject.js"
 import { roundContext } from "./target.js"
 
 export type BuildCommitVerification =
@@ -58,11 +59,6 @@ export async function installWorktreeCopy(
 /** Only build and keep need the sibling checkout. */
 export function seedTryCheckout(repoEduRoot: string): Promise<string> {
   return realpath(resolve(repoEduRoot, "../repo-edu-tries"))
-}
-
-/** The evidence folder gives the seed and try number, even after a later try starts. */
-export function seedTryBranch(tryFolder: string, index: number): string {
-  return `${basename(dirname(tryFolder))}/${basename(tryFolder)}/build-${index}`
 }
 
 /** Transfer the commit and its history without adding any refs in the receiving checkout. */
@@ -131,11 +127,12 @@ async function requireBuiltCopy(copyPath: string): Promise<void> {
 
 /**
  * Check that a build copy landed exactly one commit on top of `startCommit`
- * and that its subject parses as an off-plan Repo Edu `O1` commit.
+ * and that its subject identifies this build.
  */
 export async function verifySeedBuildCommit(
   copyPath: string,
   startCommit: string,
+  buildForm: string,
 ): Promise<BuildCommitVerification> {
   const ancestor = await execa(
     "git",
@@ -162,7 +159,7 @@ export async function verifySeedBuildCommit(
   if (shas.length > 1)
     return {
       ok: false,
-      reason: `Build implementer landed ${shas.length} commits after ${startCommit.slice(0, 6)}; expected one off-plan O1 commit.`,
+      reason: `Build implementer landed ${shas.length} commits after ${startCommit.slice(0, 6)}. Expected one ${buildForm} commit.`,
     }
   const sha = shas[0]
   const subject = (
@@ -170,10 +167,10 @@ export async function verifySeedBuildCommit(
   ).stdout
   try {
     const parsed = parseSubject(subject, "repo-edu")
-    if (parsed.class !== "O1")
+    if (parsed.class !== "T1" || !hasSubjectForm(subject, buildForm))
       return {
         ok: false,
-        reason: `Build commit ${sha.slice(0, 6)} uses subject class ${parsed.class}; expected off-plan Repo Edu class O1: ${subject}`,
+        reason: `Build commit ${sha.slice(0, 6)} must open with ${buildForm}. Found ${subject}`,
       }
   } catch (error) {
     const detail = error instanceof SubjectError ? error.message : String(error)
@@ -258,10 +255,7 @@ export type SeedTryDependencies = {
   readonly installCopy: typeof installWorktreeCopy
   readonly onRecord?: (record: SeedTryRecord, tryFolder: string) => void
   readonly resolveCopyContext: (copyPath: string) => Promise<ExecutionContext>
-  readonly verifyCommit: (
-    copyPath: string,
-    startCommit: string,
-  ) => Promise<BuildCommitVerification>
+  readonly verifyCommit: typeof verifySeedBuildCommit
   readonly isCleanWorktree: (copyPath: string) => Promise<boolean>
   readonly countDiffLines: (
     copyPath: string,
@@ -473,7 +467,7 @@ export async function runSeedTry(
     for (const chain of pending) {
       signal?.throwIfAborted()
       const copyPath = seedTryCopyPath(context.repoEduRoot, chain.copy)
-      const branch = seedTryBranch(tryFolder, chain.index)
+      const { branch } = seedBuildNames(tryFolder, chain.index)
       if (!continuing) {
         // Create the branch separately so even a failed checkout can be undone.
         await execa("git", ["branch", "--no-track", branch, startCommit], {
@@ -527,11 +521,13 @@ export async function runSeedTry(
 
     const completeBuild = async (): Promise<boolean> => {
       if (current.build.status === "built") return true
+      const { buildForm } = seedBuildNames(tryFolder, current.index)
 
       if (continuing) {
         const existingCommit = await dependencies.verifyCommit(
           copyContext.repoEduRoot,
           startCommit,
+          buildForm,
         )
         if (
           existingCommit.ok &&
@@ -727,6 +723,7 @@ export async function runSeedTry(
           const verified = await dependencies.verifyCommit(
             copyContext.repoEduRoot,
             startCommit,
+            buildForm,
           )
           if (!verified.ok) {
             await setBuild({

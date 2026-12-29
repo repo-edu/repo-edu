@@ -1,9 +1,13 @@
 import type { Dirent } from "node:fs"
 import { readdir } from "node:fs/promises"
-import { basename, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import type { CommitGroup, CommitTarget } from "./commit-target.js"
 import type { ExecutionContext } from "./context.js"
-import { fileAuditFolder, fileAuditLabel } from "./file-target.js"
+import {
+  type FileTarget,
+  fileAuditFolder,
+  fileAuditLabel,
+} from "./file-target.js"
 import { roundDataFilename } from "./round-data-files.js"
 import { tagPatternSource } from "./subject.js"
 import {
@@ -499,4 +503,28 @@ export function documentTag(document: string): string {
       `A round document's name carries no writer tag: ${document}`,
     )
   return parsed.tag
+}
+
+/** The evidence folder gives the seed and try number, even after a later try starts. */
+export function seedTryName(tryFolder: string): string {
+  return `${basename(dirname(tryFolder))}/${basename(tryFolder)}`
+}
+
+export function seedBuildNames(tryFolder: string, index: number) {
+  const name = seedTryName(tryFolder)
+  const build = `build-${index}`
+  const buildForm = `${name}-${build}`
+  return {
+    branch: `${name}/${build}`,
+    buildForm,
+    auditForm: `${buildForm}-audit`,
+  }
+}
+
+/** The target decides the role. A seed name can start with file- too. */
+export function roundRecordForm(target: CommitTarget | FileTarget): string {
+  if ("source" in target) return `${targetLabel(target)}/file-audit`
+  if (target.seedTry === undefined) return `${targetLabel(target)}/commit-audit`
+  const { roundFolder, build } = target.seedTry
+  return seedBuildNames(roundFolder, build).auditForm
 }

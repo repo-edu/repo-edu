@@ -120,12 +120,12 @@ test("an off-plan commit whose graded bullets are all tier D changes a listed pa
     subject: string,
     body: string,
     repository: Repository,
-    series: string | null = null,
+    form: string | null = null,
   ) =>
     stampCommitMessage(
       message(subject, body),
       repository,
-      { ...none, series },
+      { ...none, form },
       areaKinds,
       { openContests: [], changedPaths: [listed[repository]] },
     )
@@ -159,7 +159,7 @@ test("an off-plan commit whose graded bullets are all tier D changes a listed pa
         ),
       refused(repository),
     )
-    // The round hands its series label to the hook, which opens the subject
+    // The round hands its opening to the hook, which opens the subject
     // with the commit-audit form whatever the fix session typed.
     assert.throws(
       () =>
@@ -167,7 +167,7 @@ test("an off-plan commit whose graded bullets are all tier D changes a listed pa
           "oth growth-none docs(x): s",
           wording,
           repository,
-          "commit-804833",
+          "commit-804833/commit-audit",
         ),
       refused(repository),
     )
@@ -176,7 +176,7 @@ test("an off-plan commit whose graded bullets are all tier D changes a listed pa
   const repoEduWording = codeFinding
     .replace("- [C] ", "- [D] ")
     .replace("Correct: the record.", "Wording: the sentence reads plainer.")
-  for (const [subject, body, series] of [
+  for (const [subject, body, form] of [
     ["example/try-1-build-1 oth growth-none docs(x): s", repoEduWording, null],
     [
       "example/try-1-build-1-audit oth growth-none docs(x): s",
@@ -193,10 +193,14 @@ test("an off-plan commit whose graded bullets are all tier D changes a listed pa
       repoEduWording,
       null,
     ],
-    ["oth growth-none docs(x): s", repoEduWording, "file-roster.ts-58b58"],
+    [
+      "oth growth-none docs(x): s",
+      repoEduWording,
+      "file-roster.ts-58b58/file-audit",
+    ],
   ] as const)
     assert.throws(
-      () => changing(subject, body, "repo-edu", series),
+      () => changing(subject, body, "repo-edu", form),
       refused("repo-edu"),
     )
   assert.throws(() => changing("oth docs(x): s", "", "plan"), refused("plan"))

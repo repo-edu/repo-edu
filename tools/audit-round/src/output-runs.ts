@@ -37,6 +37,7 @@ import {
   newestRound,
   phaseFilename,
   roundIdentity,
+  roundRecordForm,
   stepScopeText,
   targetLabel,
   targetRoundFolder,
@@ -401,7 +402,7 @@ export async function roundRun(
       call.implementationSeriesScope,
     ),
     target: "plan" in setup ? planStem(setup.plan) : targetLabel(setup),
-    ...("plan" in setup ? {} : { series: targetLabel(setup) }),
+    ...("plan" in setup ? {} : { form: roundRecordForm(setup) }),
     title: stored === undefined ? title : `${title}, continued`,
     ...(call.implementationSeriesScope !== undefined &&
     correctionCount !== undefined

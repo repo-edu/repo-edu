@@ -1136,10 +1136,16 @@ test("round paths, commit stamps and seed lookup support multi-auditor phase fil
       },
     ],
   ])
-  const afterMerge = commitStamps(entries, ran, config, fileLabel, "merge")
+  const afterMerge = commitStamps(
+    entries,
+    ran,
+    config,
+    `${fileLabel}/file-audit`,
+    "merge",
+  )
   assert.deepEqual(afterMerge, {
     auditor: "abx",
-    series: fileLabel,
+    form: `${fileLabel}/file-audit`,
     phases: [
       "audit, vet: claude-opus-5 high",
       "audit: gemini-4-neon high",
@@ -1147,7 +1153,13 @@ test("round paths, commit stamps and seed lookup support multi-auditor phase fil
       "Audit and vet took 5 min.",
     ].join("\n"),
   })
-  const soleAuditor2 = commitStamps(entries, ran, config, fileLabel, "audit 2")
+  const soleAuditor2 = commitStamps(
+    entries,
+    ran,
+    config,
+    `${fileLabel}/file-audit`,
+    "audit 2",
+  )
   assert.equal(soleAuditor2?.auditor, "gbh")
 
   // Seed lookup prefers an undropped seed source on a mixed-plan merge even
@@ -2410,7 +2422,7 @@ test("two reports with one shared fault run side by side, merge, credit merger t
 
   // Commit stamps credit the merger's tag (`abx`), include both audits, and exclude merge.
   assert.equal(fixStamps?.auditor, "abx")
-  assert.equal(fixStamps?.series, fileLabel)
+  assert.equal(fixStamps?.form, `${fileLabel}/file-audit`)
   assert.match(fixStamps?.phases ?? "", /^audit, vet: claude-opus-5 high$/m)
   assert.match(fixStamps?.phases ?? "", /^audit: gemini-4-neon high$/m)
   assert.match(fixStamps?.phases ?? "", /^fix: gpt-5\.6-sol high$/m)

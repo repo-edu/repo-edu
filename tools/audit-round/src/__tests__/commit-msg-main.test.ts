@@ -33,7 +33,7 @@ test("the hook entry writes the derived sequence and leaves a refused file untou
           env: {
             COMMIT_AUDITOR: "",
             COMMIT_PHASES: "",
-            COMMIT_SERIES: "",
+            COMMIT_FORM: "",
             COMMIT_OPEN_CONTESTS: "",
             ...env,
           },
@@ -140,7 +140,9 @@ test("the hook entry writes the derived sequence and leaves a refused file untou
     for (const repository of ["repo-edu", "plan"] as const) {
       const finding = repository === "repo-edu" ? codeFinding : planFinding
       await writeFile(file, message("oth growth-none docs(repo): s", finding))
-      const series = await run(repository, { COMMIT_SERIES: "commit-804833" })
+      const series = await run(repository, {
+        COMMIT_FORM: "commit-804833/commit-audit",
+      })
       assert.equal(series.exitCode, 0, series.stderr)
       assert.equal(
         await readFile(file, "utf8"),
@@ -159,7 +161,7 @@ test("the hook entry writes the derived sequence and leaves a refused file untou
       COMMIT_AUDITOR: "abx",
       COMMIT_PHASES:
         "audit, vet: claude-opus-5-5 xhigh\nfix: gemini-4-neon xhigh\nAudit and vet took 8 min.",
-      COMMIT_SERIES: "file-roster.ts-58b58",
+      COMMIT_FORM: "file-roster.ts-58b58/file-audit",
     })
     assert.equal(fileAuditStamped.exitCode, 0, fileAuditStamped.stderr)
     assert.equal(
@@ -176,7 +178,7 @@ test("the hook entry writes the derived sequence and leaves a refused file untou
     )
     await writeFile(file, fileAuditPlanInput)
     const fileAuditPlanRefused = await run("plan", {
-      COMMIT_SERIES: "file-roster.ts-58b58",
+      COMMIT_FORM: "file-roster.ts-58b58/file-audit",
     })
     assert.equal(fileAuditPlanRefused.exitCode, 1)
     assert.match(fileAuditPlanRefused.stderr, /belongs to the Repo Edu/)
@@ -184,7 +186,7 @@ test("the hook entry writes the derived sequence and leaves a refused file untou
     await writeFile(file, fileAuditInput)
     const fileAuditListedRefused = await run(
       "repo-edu",
-      { COMMIT_SERIES: "file-roster.ts-58b58" },
+      { COMMIT_FORM: "file-roster.ts-58b58/file-audit" },
       ".agents/references/round-protocol.md\0",
     )
     assert.equal(fileAuditListedRefused.exitCode, 1)

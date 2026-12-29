@@ -97,14 +97,15 @@ watch. An automatic series still applies its decision rules to a clean round.
   empty, the tag of the first listed auditor that ran and every audit in the model record).
   `git commit --only --allow-empty` preserves staged work while using the normal hooks and signing
   settings. Full commit IDs identify any deferrals that the clean record closes.
-- A plan target's record opens with its stem. A commit target's record opens with its series label
-  and the `commit-audit` role, as the [hook](commit-hooks.md#the-hooks-rule) would open it.
+- A plan target's record opens with its stem. A seed try's clean record opens with
+  `<seed>/try-<n>-build-<i>-audit`. Other commit rounds use `<label>/commit-audit`.
 - A file target lands no commit in Repo Edu when its audit reports no findings. Its audit report
   and finished round data stay in `plan-evidence/file-audits/<source path>/`.
 
 The round retains its audit report and leaves existing handoffs untouched. Completion failures
 stop the run without a fictitious fix session or resume command. `target.ts` supplies the active
-plan stem shared by output naming and clean records, and `round-paths.ts` the series label.
+plan stem shared by output naming and clean records. `round-paths.ts` supplies a commit or file
+round's opening for the hook, clean records and the check below.
 
 ### After the fix
 
@@ -118,9 +119,9 @@ landed records and validates every subject under its repository's grammar.
 
 - A plan target keeps only the records whose subject carries its stem, because another plan's
   round may land in the same checkout while the fix runs.
-- A commit or file target keeps only the records whose subject opens with its series or file-audit
-  label, which the [hook](commit-hooks.md#the-hooks-rule) writes into every commit the fix lands.
-  Another series or file has another label and hand-run work has none, so neither joins the round.
+- A commit or file target keeps only records with the exact opening the runner gave the
+  [hook](commit-hooks.md#the-hooks-rule). This keeps another build's fixes out of the round
+  even when both builds belong to the same try.
 - A plan target fails when a finished fix landed no commit.
 - A commit target may land nothing, because a round whose every accepted finding needs a
   listed-file change lands no record; a finished entry settles the runner's read without a landed

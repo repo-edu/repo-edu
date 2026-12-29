@@ -4,6 +4,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { readModelRecord, readStepModelRecord } from "../commit-msg.js"
 import {
+  hasSubjectForm,
   isAuditRole,
   looseRole,
   parseSubject,
@@ -11,8 +12,7 @@ import {
   type Repository,
   type SubjectClass,
   SubjectError,
-  seriesLabel,
-  withSeriesForm,
+  withSubjectForm,
 } from "../subject.js"
 
 const grammar = fileURLToPath(
@@ -626,34 +626,41 @@ test("a chat's form names its plan for the reader while no plan reader counts it
   const chat = "source-file-split/chat atx: reopen the plan"
   assert.equal(planForm(chat), null)
   assert.equal(looseRole(chat), "chat")
-  assert.equal(seriesLabel(chat), null)
   assert.equal(isAuditRole("chat"), false)
 })
 
-test("a commit round reads its records by their series label and writes that label itself", () => {
+test("a commit round recognises and stamps its exact opening", () => {
   assert.equal(
-    seriesLabel("commit-83bde0+3095d1/commit-audit obx clean: x"),
-    "commit-83bde0+3095d1",
+    hasSubjectForm(
+      "commit-804833/commit-audit obx clean: x",
+      "commit-804833/commit-audit",
+    ),
+    true,
   )
   for (const other of [
     "commit-804833/impl-2 abx feat(x): x",
+    "commit-804833/commit-audit-extra obx clean: x",
     "example/impl-audit-1 abx clean: x",
     "abx growth-none c1 fix(repo): x",
   ])
-    assert.equal(seriesLabel(other), null, other)
+    assert.equal(
+      hasSubjectForm(other, "commit-804833/commit-audit"),
+      false,
+      other,
+    )
   for (const subject of [
     "abx growth-none c1 fix(repo): x",
     "commit-733686..d081b7/commit-audit abx growth-none c1 fix(repo): x",
     "example/impl-audit-1 abx growth-none c1 fix(repo): x",
   ])
     assert.equal(
-      withSeriesForm(subject, "commit-804833"),
+      withSubjectForm(subject, "commit-804833/commit-audit"),
       "commit-804833/commit-audit abx growth-none c1 fix(repo): x",
       subject,
     )
 })
 
-test("a file audit's fix form opens with its label, names no plan and stamps through withSeriesForm", () => {
+test("a file audit's fix form opens with its label, names no plan and stamps through withSubjectForm", () => {
   const label = "file-roster.ts-58b58"
   assert.deepEqual(
     parseSubject(
@@ -697,7 +704,7 @@ test("a file audit's fix form opens with its label, names no plan and stamps thr
   )
   assert.equal(looseRole(subject), "file-audit")
   assert.equal(isAuditRole("file-audit"), true)
-  assert.equal(seriesLabel(subject), label)
+  assert.equal(hasSubjectForm(subject, `${label}/file-audit`), true)
   // A plan whose stem looks like a file-audit label keeps its plan forms.
   assert.deepEqual(planForm(`${label}/plan-audit abx: x`), {
     stem: label,
@@ -713,7 +720,7 @@ test("a file audit's fix form opens with its label, names no plan and stamps thr
     "example/impl-audit-1 abx growth-none b1 fix(pkg-domain): s",
     "file-other.ts-12345/file-audit abx growth-none b1 fix(pkg-domain): s",
   ])
-    assert.equal(withSeriesForm(input, label), subject, input)
+    assert.equal(withSubjectForm(input, `${label}/file-audit`), subject, input)
 })
 
 test("a file split's form opens with its label and names no plan", () => {
@@ -740,5 +747,4 @@ test("a file split's form opens with its label and names no plan", () => {
   assert.equal(planForm(subject), null)
   assert.equal(looseRole(subject), "split")
   assert.equal(isAuditRole("split"), false)
-  assert.equal(seriesLabel(subject), null)
 })

@@ -226,8 +226,9 @@ missing, both commands stop. The runner never creates it or pushes to GitHub.
    installs each copy in a Git worktree beside Repo Edu called `repo-edu-try-<seed>-<i>`.
    All listed coders build in parallel under
    `.agents/skills/implement/references/seed-build.md` with the seed brief in place of a plan
-   step. Each build lands one off-plan `O1` commit in its own copy, naming the seed in its commit
-   body.
+   step. Each build lands one commit in its own copy. Its subject starts with
+   `<seed>/try-<n>-build-<i>`. Its fixes and clean records add `-audit`. You can still tell
+   which build a fix belongs to after `keep` copies it to Repo Edu.
 2. **Parallel chains and per-chain watch.** Once a build lands, the runner starts a normal automatic
    commit series on that build commit inside the copy, running all chains side by side. Each chain
    uses the unchanged audit, vet, rebuttal, ruler, merge and fix workflows under
@@ -236,20 +237,19 @@ missing, both commands stop. The runner never creates it or pushes to GitHub.
    parallel audit reports hold findings and `implementationAudit.watch` for its own trajectory
    watch, and using that chain's own coder as fixer. When two or more auditors from
    `fileAudit.seedTry.auditors` are due in a round, their audit, vet, rebuttal and ruler lanes run
-   side by side inside the chain before chain merge and chain fix. After a settled fix (single-lane,
-   sole non-empty report or merged fix; clean audits skip it), the runner checks that chain's own
-   glance: three file-changing `commit-audit` fixes in one primary area at tier A, B or C on green,
-   or two after amber or red. When due, a fresh read-only watch session reads that build's copy and
-   chain history, saves `-9-watch.<tag>.md` beside the chain's round files in the try folder and
-   records its grade on the fix-owning round-data entry without touching plan `watch.json`. Green
-   and amber let the chain continue; a red grade pauses only that chain before the round limit with
-   unfinished `red-watch` status, keeping its handoff and copy and printing the seed, coder number,
-   watch path and named build command while sibling builds and chains finish. A red-only pause stops
-   the try with exit code `0` (while a failure still exits `1`) without running the report or
-   listing the try under `print pending`. The stopped-try summary names the paused chain's `keep`
-   command, and you can [keep any chain](#keeping-one-chain) of the stopped try as it stands.
-   Unlike a build chain, `file-audit run` runs one round on a standing source file with no glance or
-   watch.
+   side by side inside the chain before chain merge and chain fix. After a settled fix, the runner
+   checks whether a watch is due. It counts only that build's file-changing fixes at tier A, B or C.
+   Three in one primary area trigger a watch on green, or two after amber or red. Clean audits skip
+   this check. When due, a fresh read-only watch session reads that build's copy and chain history,
+   saves `-9-watch.<tag>.md` beside the chain's round files in the try folder and records its grade
+   on the fix-owning round-data entry without touching plan `watch.json`. Green and amber let the
+   chain continue. A red grade pauses only that chain before the round limit with unfinished
+   `red-watch` status, keeping its handoff and copy and printing the seed, coder number, watch path
+   and named build command while sibling builds and chains finish. A red-only pause stops the try
+   with exit code `0` (while a failure still exits `1`) without running the report or listing the
+   try under `print pending`. The stopped-try summary names the paused chain's `keep` command. You
+   can [keep any chain](#keeping-one-chain) of the stopped try as it stands. Unlike a build chain,
+   `file-audit run` runs one round on a standing source file with no glance or watch.
 3. **One try report.** When every chain has ended, the runner pairs its own phase counts (build
    status, rounds, kept findings per tier, added source and test lines and build and chain time)
    with one fresh read-only report session on `fileAudit.seedTry.auditors[0]` under

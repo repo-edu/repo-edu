@@ -75,7 +75,7 @@ Empty records and markers (no conventional kind):
   opening). A repo without findings gets no record when another repo had
   findings; peer trajectories read it through judged-repo walks. Declined rounds
   land no commit because disagreement is not a state. Clean commit audits
-  (`commit-audit` with `clean`) use the same single-placement rule.
+  use the same single-placement rule.
 - `implemented`: records that every step this repo hosts has landed (one marker
   per hosting repo). Granted by the implementation request; written by the
   runner after Git proves hosted shares landed and verification passes, using

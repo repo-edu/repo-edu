@@ -70,7 +70,7 @@ async function git(cwd: string, args: readonly string[]): Promise<string> {
   ).stdout
 }
 
-async function chainFixture(t: TestContext) {
+async function chainFixture(t: TestContext, build = 1) {
   const root = await realpath(
     await mkdtemp(join(tmpdir(), "audit-round-seed-try-chain-")),
   )
@@ -107,17 +107,20 @@ async function chainFixture(t: TestContext) {
   await fixtureRepository(evidenceRoot)
   const mainContext = await executionContext(repoRoot)
 
-  const copyPath = seedTryCopyPath(repoRoot, `repo-edu-try-${seedName}-1`)
+  const copyPath = seedTryCopyPath(
+    repoRoot,
+    `repo-edu-try-${seedName}-${build}`,
+  )
   await fixtureTries(repoRoot)
   await fixtureBuildCopy(
     repoRoot,
     copyPath,
     startCommit,
-    `${seedName}/try-1/build-1`,
+    `${seedName}/try-1/build-${build}`,
   )
   const copyContext = await executionContext(copyPath)
 
-  // Land one O1 build commit in the worktree copy.
+  // Land one build commit in the worktree copy.
   await writeFile(
     join(copyPath, seedSource),
     "export function createRepos() { return { created: 1, failed: [] } }\n",
@@ -127,7 +130,7 @@ async function chainFixture(t: TestContext) {
     "commit",
     "-q",
     "-m",
-    "gbh growth-none !B1 redesign(pkg-application): report partial create failures",
+    `${seedName}/try-1-build-${build} gbh growth-none !B1 redesign(pkg-application): report partial create failures`,
   ])
   const buildCommit = await git(copyPath, ["rev-parse", "HEAD"])
   const tryFolder = seedTryFolder(evidenceRoot, seedName, 1)
@@ -209,7 +212,7 @@ function controlledRoundRunner(input: {
   ) => {
     const buildDependencies = (
       active: RoundOutput,
-      series: string | undefined,
+      form: string | undefined,
     ): RoundDependencies => ({
       checkFile: async (file) => {
         if (!(await readFile(file, "utf8")).trim())
@@ -220,7 +223,7 @@ function controlledRoundRunner(input: {
         const stamps = active.commitStamps() ?? {
           auditor: "abh",
           phases: "audit: claude-opus-5-5 high\nAudit took 0 min.",
-          series: series ?? null,
+          form: form ?? null,
         }
         return completeClean(cleanInput, stamps)
       },
@@ -295,7 +298,7 @@ function controlledRoundRunner(input: {
       try {
         const round = await runMultiFileRound(
           parallel.runInput,
-          buildDependencies(active, parallel.run.series),
+          buildDependencies(active, parallel.run.form),
           releases,
           settings,
         )
@@ -335,7 +338,7 @@ function controlledRoundRunner(input: {
           watch: null,
           ...(run.stored === undefined ? {} : { stored: run.stored }),
         },
-        buildDependencies(active, run.series),
+        buildDependencies(active, run.form),
         releases,
         settings,
       )
@@ -431,7 +434,7 @@ test("a try chain fixes a tier B finding in its copy using fileAudit.seedTry lis
           "commit",
           "-q",
           "-m",
-          `${label}/commit-audit abh growth-low B1 fix(pkg-application): preserve failed repository names`,
+          `${seedName}/try-1-build-1-audit abh growth-low B1 fix(pkg-application): preserve failed repository names`,
           "-m",
           [
             "audit, vet: claude-opus-5-5 high",
@@ -517,7 +520,7 @@ test("a try chain fixes a tier B finding in its copy using fileAudit.seedTry lis
   assert.equal(await git(f.repoRoot, ["rev-parse", "HEAD"]), f.startCommit)
   assert.deepEqual(await replayRows(f.mainContext), [])
 
-  // Stored round data records both rounds, including clean round 2's C2 commit.
+  // Stored round data records both rounds, including clean round 2's T3 commit.
   const storedRounds = await readSeriesRoundData(
     { roundRoot: f.tryFolder },
     label,
@@ -530,7 +533,6 @@ test("a try chain fixes a tier B finding in its copy using fileAudit.seedTry lis
 
 test("a C-tier contest in a try chain uses implementationAudit.ruler", async (t) => {
   const f = await chainFixture(t)
-  const label = `commit-${f.buildCommit.slice(0, 6)}`
   const coder = f.settings.fileAudit.seedTry.coders[0]
   const ruled: PhaseInput<"rule">[] = []
   let clockOffsetMs = 10_000
@@ -617,7 +619,7 @@ test("a C-tier contest in a try chain uses implementationAudit.ruler", async (t)
           "commit",
           "-q",
           "-m",
-          `${label}/commit-audit abh growth-none c1 fix(pkg-application): clarify helper error`,
+          `${seedName}/try-1-build-1-audit abh growth-none c1 fix(pkg-application): clarify helper error`,
           "-m",
           [
             "audit, vet, rebut: claude-opus-5-5 high",
@@ -761,7 +763,7 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
             "commit",
             "-q",
             "-m",
-            `${label}/commit-audit abh growth-low !B1 fix(pkg-application): preserve failed team details`,
+            `${seedName}/try-1-build-1-audit abh growth-low !B1 fix(pkg-application): preserve failed team details`,
             "-m",
             [
               "audit, vet: claude-opus-5-5 high",
@@ -856,7 +858,6 @@ test("rerunning a stopped try chain continues its stopped round on the kept audi
 
 test("a try chain ends with ending limit when maximumAutomaticRounds is reached", async (t) => {
   const f = await chainFixture(t)
-  const label = `commit-${f.buildCommit.slice(0, 6)}`
   const coder = f.settings.fileAudit.seedTry.coders[0]
   const cappedSettings: RoundSettings = {
     ...f.settings,
@@ -925,7 +926,7 @@ test("a try chain ends with ending limit when maximumAutomaticRounds is reached"
           "commit",
           "-q",
           "-m",
-          `${label}/commit-audit abh growth-none !B1 fix(pkg-application): fix real bug`,
+          `${seedName}/try-1-build-1-audit abh growth-none !B1 fix(pkg-application): fix real bug`,
           "-m",
           [
             "audit, vet: claude-opus-5-5 high",
@@ -1069,7 +1070,7 @@ test("a try chain keeps its handoff in active/ while running or stopped and move
           "commit",
           "-q",
           "-m",
-          `${label}/commit-audit abh growth-none !B1 fix(pkg-application): preserve failure detail`,
+          `${seedName}/try-1-build-1-audit abh growth-none !B1 fix(pkg-application): preserve failure detail`,
           "-m",
           [
             "audit, vet: claude-opus-5-5 high",
@@ -1224,7 +1225,7 @@ test("a try chain keeps its handoff in active/ while running or stopped and move
             "commit",
             "-q",
             "-m",
-            `${label2}/commit-audit abh growth-none !B1 fix(pkg-application): fix real bug`,
+            `${seedName}/try-1-build-1-audit abh growth-none !B1 fix(pkg-application): fix real bug`,
             "-m",
             [
               "audit, vet: claude-opus-5-5 high",
@@ -1298,7 +1299,7 @@ test("seed-try chain counts grouped multi-lane rounds, deduplicates landedCommit
   const coder = f.settings.fileAudit.seedTry.coders[0]
   const dataPath = join(f.tryFolder, roundDataFilename(label, "series"))
 
-  // Land one fix commit (C1) and one clean record (C2) in the copy.
+  // Land one fix commit (T2) and one clean record (T3) in the copy.
   await writeFile(
     join(f.copyPath, seedSource),
     "export function createRepos() { return { created: 1, failed: [], fixed: true } }\n",
@@ -1308,7 +1309,7 @@ test("seed-try chain counts grouped multi-lane rounds, deduplicates landedCommit
     "commit",
     "-q",
     "-m",
-    `${label}/commit-audit abh growth-none !B1 fix(pkg-application): merged fix`,
+    `${seedName}/try-1-build-1-audit abh growth-none !B1 fix(pkg-application): merged fix`,
   ])
   const fixSha = await git(f.copyPath, ["rev-parse", "HEAD"])
   await git(f.copyPath, [
@@ -1316,7 +1317,7 @@ test("seed-try chain counts grouped multi-lane rounds, deduplicates landedCommit
     "-q",
     "--allow-empty",
     "-m",
-    `${label}/commit-audit abh clean: record audit with no findings`,
+    `${seedName}/try-1-build-1-audit abh clean: record audit with no findings`,
   ])
   const cleanSha = await git(f.copyPath, ["rev-parse", "HEAD"])
 
@@ -1635,7 +1636,7 @@ test("a parallel seed-try chain skips merge when only one auditor reports findin
               "commit",
               "-q",
               "-m",
-              `${label}/commit-audit abh growth-none !B1 fix(pkg-application): fix auditor 1 bug`,
+              `${seedName}/try-1-build-1-audit abh growth-none !B1 fix(pkg-application): fix auditor 1 bug`,
               "-m",
               [
                 "audit, vet: claude-opus-5 high",
@@ -1825,7 +1826,7 @@ test("partial-audit stop on a parallel seed-try chain opens a fresh round with a
 })
 
 test("a red watch pauses a chain at the automatic round limit, retains its handoff, emits the stop notice and continues on rerun", async (t) => {
-  const f = await chainFixture(t)
+  const f = await chainFixture(t, 2)
   const label = `commit-${f.buildCommit.slice(0, 6)}`
   const coder = f.settings.fileAudit.seedTry.coders[1]
   const dataPath = join(f.tryFolder, roundDataFilename(label, "series"))
@@ -1874,7 +1875,7 @@ test("a red watch pauses a chain at the automatic round limit, retains its hando
           "commit",
           "-q",
           "-m",
-          `${label}/commit-audit abh growth-low !B1 fix(pkg-application): preserve refused teams`,
+          `${seedName}/try-1-build-2-audit abh growth-low !B1 fix(pkg-application): preserve refused teams`,
         ])
         fixSha = await git(f.copyPath, ["rev-parse", "HEAD"])
         handoffName = `${label}-handoff.${fixSha.slice(0, 6)}.md`

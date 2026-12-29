@@ -432,7 +432,7 @@ export async function planInitStage(
       ...runtime.env,
       COMMIT_AUDITOR: "",
       COMMIT_PHASES: "",
-      COMMIT_SERIES: "",
+      COMMIT_FORM: "",
     },
   }
   const sessionContext = { ...context, cwd: context.planRoot }

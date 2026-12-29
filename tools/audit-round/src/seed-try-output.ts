@@ -15,6 +15,7 @@ import { implementationPhase, seedTryReportPhase } from "./phase-runs.js"
 import { runRound } from "./round.js"
 import { readSeriesRoundData } from "./round-data-files.js"
 import type { RoundDependencies } from "./round-dependencies.js"
+import { seedBuildNames } from "./round-paths.js"
 import type { RulingInput, WaitingRuling } from "./ruling-wait.js"
 import { RunClock } from "./run-clock.js"
 import {
@@ -22,7 +23,6 @@ import {
   isCleanWorktree,
   runSeedTry,
   type SeedTryResult,
-  seedTryBranch,
   seedTryCheckout,
   verifySeedBuildCommit,
 } from "./seed-try.js"
@@ -215,7 +215,7 @@ function buildBranches(tryFolder: string, record: SeedTryRecord): string {
   return [
     "Build branches to push in repo-edu-tries",
     ...record.chains.map(
-      ({ index }) => `${index}. ${seedTryBranch(tryFolder, index)}`,
+      ({ index }) => `${index}. ${seedBuildNames(tryFolder, index).branch}`,
     ),
   ].join("\n")
 }
@@ -505,7 +505,7 @@ async function buildOneSeed(
                 ...runtime.env,
                 COMMIT_AUDITOR: "",
                 COMMIT_PHASES: "",
-                COMMIT_SERIES: "",
+                COMMIT_FORM: seedBuildNames(tryFolder, chain.index).buildForm,
               },
             })
             if (implementer.status !== "failed" && !reported)

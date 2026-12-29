@@ -178,7 +178,7 @@ export async function cherryPickChainCommits(
       ...(env ?? process.env),
       COMMIT_AUDITOR: "",
       COMMIT_PHASES: "",
-      COMMIT_SERIES: "",
+      COMMIT_FORM: "",
       COMMIT_OPEN_CONTESTS: "",
     },
   })

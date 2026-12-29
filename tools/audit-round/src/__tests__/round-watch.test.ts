@@ -402,7 +402,7 @@ function dueChainGlance() {
   const chainLog = [
     {
       ...commit(
-        "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix third issue",
+        "create-result/try-1-build-2-audit abh growth-none b1 fix(pkg-application): fix third issue",
         bullet("area:pkg-application", "B"),
         ["packages/application/src/create-handler.ts"],
       ),
@@ -410,7 +410,7 @@ function dueChainGlance() {
     },
     {
       ...commit(
-        "gbh growth-none !B1 redesign(pkg-application): initial build",
+        "create-result/try-1-build-2 gbh growth-none !B1 redesign(pkg-application): initial build",
         bullet("area:pkg-application", "B"),
         ["packages/application/src/create-handler.ts"],
       ),
@@ -421,6 +421,7 @@ function dueChainGlance() {
   const ep = computeChainEpisode(
     chainLog,
     "commit-aaaaaa",
+    "create-result/try-1-build-2-audit",
     chainBuildSha,
     rounds,
     [...areas, { id: "pkg-application", kind: "partition" }],
@@ -492,7 +493,7 @@ test("a seed-try chain runs chainGlance, passes workflowRoot and chain evidence,
   const glance = dueChainGlance()
   round.decideChain(glance)
   round.evidence.subjects = [
-    "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix issue",
+    "create-result/try-1-build-2-audit abh growth-none b1 fix(pkg-application): fix issue",
   ]
   const result = await runRound(
     {
@@ -534,6 +535,7 @@ test("a seed-try chain runs chainGlance, passes workflowRoot and chain evidence,
       copyRoot: repoRoot,
       tryFolder: "/evidence/file-audits/tries/create-result/try-1",
       label: "commit-aaaaaa",
+      auditForm: "create-result/try-1-build-2-audit",
       buildCommit: chainBuildSha,
     },
   ])
@@ -574,7 +576,7 @@ test("a red chain watch finishes with no series decision and carries storedWatch
   round.decideChain(dueChainGlance())
   round.grade("red")
   round.evidence.subjects = [
-    "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix issue",
+    "create-result/try-1-build-2-audit abh growth-none b1 fix(pkg-application): fix issue",
   ]
   let seriesCalled = false
   const result = await runRound(
@@ -612,7 +614,7 @@ test("a chain watch document or publication failure stops without advancing stor
     const round = controlledRound()
     round.decideChain(dueChainGlance())
     round.evidence.subjects = [
-      "commit-aaaaaa/commit-audit abh growth-none b1 fix(pkg-application): fix issue",
+      "create-result/try-1-build-2-audit abh growth-none b1 fix(pkg-application): fix issue",
     ]
     let settledCalls = 0
     const result = await runRound(

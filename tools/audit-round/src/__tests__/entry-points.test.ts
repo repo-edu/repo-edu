@@ -424,7 +424,7 @@ for (const auditor of ["codex", "claude"] as const) {
           env: {
             COMMIT_AUDITOR: call.auditor,
             COMMIT_PHASES: call.phases,
-            COMMIT_SERIES: "",
+            COMMIT_FORM: "",
             COMMIT_OPEN_CONTESTS: "",
           },
         },

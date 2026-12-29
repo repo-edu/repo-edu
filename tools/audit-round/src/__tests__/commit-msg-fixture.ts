@@ -1,7 +1,7 @@
 import { stampCommitMessage } from "../commit-msg.js"
 import type { Repository } from "../subject.js"
 
-export const none = { auditor: null, phases: null, series: null }
+export const none = { auditor: null, phases: null, form: null }
 export const areaKinds = new Map([
   ["tool-audit-round", "partition"],
   ["area-x", "partition"],

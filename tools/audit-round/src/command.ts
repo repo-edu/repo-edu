@@ -949,7 +949,7 @@ export async function runCommand(
       completeClean: async (input) => {
         const stamps =
           "source" in input
-            ? { auditor: null, phases: null, series: null }
+            ? { auditor: null, phases: null, form: null }
             : active.commitStamps()
         if (stamps === undefined) throw new Error("Missing audit model record")
         const completion = await completeClean(input, stamps)
@@ -1465,7 +1465,7 @@ export async function runCommand(
                 ...runtime.env,
                 COMMIT_AUDITOR: "",
                 COMMIT_PHASES: "",
-                COMMIT_SERIES: "",
+                COMMIT_FORM: "",
               },
             })
             if (implementer.status !== "failed" && !reported)

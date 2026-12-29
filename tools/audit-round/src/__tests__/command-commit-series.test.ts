@@ -103,13 +103,16 @@ test("a commit series keeps its label while a selective re-read reads the origin
     ["claude", "codex"],
   )
   assert.equal(audits[2].assistant, "codex")
-  // The round hands its label to the hook, so its fix lands under that label
+  // The round hands its full opening to the hook, so its fix gets that opening
   // and the hand-run commit beside it stays outside the round.
   const fixes = prompts.filter((call) =>
     call.prompt.startsWith("Run the fix phase "),
   )
   assert.equal(fixes.length, 1)
-  assert.deepEqual([...new Set(fixes.map((call) => call.series))], [label])
+  assert.deepEqual(
+    [...new Set(fixes.map((call) => call.form))],
+    [`${label}/commit-audit`],
+  )
   const fixSubjects = (
     await execa("git", ["log", "--format=%s", "--grep", "/commit-audit "], {
       cwd: f.repoRoot,

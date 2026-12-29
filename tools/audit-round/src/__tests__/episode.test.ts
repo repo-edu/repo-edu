@@ -302,19 +302,20 @@ test("chain episodes keep the build and distinct landed Repo Edu records while e
   const preBuildSha = "0".repeat(40)
   const otherChainSha = "6".repeat(40)
   const label = `commit-${buildSha.slice(0, 6)}`
+  const auditForm = "create-result/try-1-build-1-audit"
   const recurring = ratings
     .replace("growth-pattern:none", "growth-pattern:recurrence")
     .replace("complexity:none", "complexity:low")
   const log: LogCommit[] = [
     {
       ...commit(
-        `${label}/commit-audit otx growth-none b1 fix(application): fix two`,
+        `${auditForm} otx growth-none b1 fix(application): fix two`,
         bullet("area:area-a", "B"),
       ),
       sha: fix2Sha,
     },
     {
-      ...commit(`${label}/commit-audit otx clean: round two clean`, "", []),
+      ...commit(`${auditForm} otx clean: round two clean`, "", []),
       sha: cleanSha,
     },
     {
@@ -326,14 +327,14 @@ test("chain episodes keep the build and distinct landed Repo Edu records while e
     },
     {
       ...commit(
-        `${label}/commit-audit otx growth-low b1 fix(application): fix one`,
+        `${auditForm} otx growth-low b1 fix(application): fix one`,
         bullet("area:area-a", "B", recurring),
       ),
       sha: fix1Sha,
     },
     {
       ...commit(
-        "gbx growth-low !A1b1 redesign(application): initial seed build",
+        "create-result/try-1-build-1 gbx growth-low !A1b1 redesign(application): initial seed build",
         [
           bullet(
             "area:area-b",
@@ -387,7 +388,14 @@ test("chain episodes keep the build and distinct landed Repo Edu records while e
     otherRound,
   ])
 
-  const data = computeChainEpisode(log, label, buildSha, rounds, areas)
+  const data = computeChainEpisode(
+    log,
+    label,
+    auditForm,
+    buildSha,
+    rounds,
+    areas,
+  )
   assert.equal(data.repository, "repo-edu")
   assert.equal(data.topic, label)
   assert.equal(data.head, fix2Sha)
@@ -403,8 +411,8 @@ test("chain episodes keep the build and distinct landed Repo Edu records while e
     data.commits.map((c) => c.sha),
     [fix2Sha, cleanSha, fix1Sha, buildSha],
   )
-  assert.equal(data.commits[1]?.parsed?.class, "C2")
-  assert.equal(data.commits[3]?.parsed?.class, "O1")
+  assert.equal(data.commits[1]?.parsed?.class, "T3")
+  assert.equal(data.commits[3]?.parsed?.class, "T1")
   assert.equal(data.commits[3]?.findings.length, 2)
   // Trend totals and runs count only this chain's corrections, excluding the build anchor.
   assert.deepEqual(data.tokens, {
@@ -419,7 +427,8 @@ test("chain episodes keep the build and distinct landed Repo Edu records while e
   })
   assert.deepEqual(data.runs, { growthPatterns: [], complexity: [] })
   assert.throws(
-    () => computeChainEpisode(log, label, "f".repeat(40), rounds, areas),
+    () =>
+      computeChainEpisode(log, label, auditForm, "f".repeat(40), rounds, areas),
     /Episode anchor.*not on repo-edu's history/,
   )
 })
@@ -458,12 +467,13 @@ test("readChainEpisode reads the copy's bounded history, try rounds and current 
     await execa("git", ["add", "app.ts"], { cwd: copyRoot })
     await commitFixture(
       copyRoot,
-      `gbx growth-none b1 fix(application): initial build\n\n${bullet("area:pkg-application", "B")}`,
+      `create-result/try-1-build-1 gbx growth-none b1 fix(application): initial build\n\n${bullet("area:pkg-application", "B")}`,
     )
     const buildFull = (
       await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot })
     ).stdout
     const label = `commit-${buildFull.slice(0, 6)}`
+    const auditForm = "create-result/try-1-build-1-audit"
 
     await writeFile(join(copyRoot, "unrelated.ts"), "noise\n")
     await execa("git", ["add", "unrelated.ts"], { cwd: copyRoot })
@@ -476,7 +486,7 @@ test("readChainEpisode reads the copy's bounded history, try rounds and current 
     await execa("git", ["add", "app.ts"], { cwd: copyRoot })
     await commitFixture(
       copyRoot,
-      `${label}/commit-audit otx growth-none b1 fix(application): fix one\n\n${bullet("area:pkg-application", "B")}`,
+      `${auditForm} otx growth-none b1 fix(application): fix one\n\n${bullet("area:pkg-application", "B")}`,
     )
     const fix1Full = (
       await execa("git", ["rev-parse", "HEAD"], { cwd: copyRoot })
@@ -491,6 +501,7 @@ test("readChainEpisode reads the copy's bounded history, try rounds and current 
       copyRoot,
       tryFolder,
       label,
+      auditForm,
       buildCommit: buildFull,
     })
     assert.deepEqual(
@@ -506,6 +517,7 @@ test("readChainEpisode reads the copy's bounded history, try rounds and current 
       copyRoot,
       tryFolder,
       label,
+      auditForm,
       buildCommit: buildFull,
     })
     assert.deepEqual(after.episode.commits[0]?.findings[0]?.areas, [
