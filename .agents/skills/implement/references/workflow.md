@@ -55,7 +55,7 @@ Leave other unrelated work alone.
 
 The explanation shows why the repair belongs in the step without asking the
 user to confirm a settled decision. See
-[`step-check-repair`](../../../../../plan/CASES.md#step-check-repair).
+`step-check-repair` in `../plan/CASES.md`.
 
 Resolve routine choices and overlaps from the full plan and current code. Ask
 only for a missing product decision or required authorisation. When a ruling is
