@@ -15,7 +15,7 @@
     }
   },
   "dependencies": {
-    "@earendil-works/pi-tui": "1.10.0",
+    "@earendil-works/pi-tui": "1.11.0",
     "commander": "15.1.0",
     "date-fns": "4.4.0",
     "execa": "10.2.1",
@@ -27,7 +27,7 @@
     "proper-lockfile": "4.1.2",
     "semver": "7.8.6",
     "shellwords": "1.1.1",
-    "simple-statistics": "8.0.0",
+    "simple-statistics": "8.0.1",
     "vfile": "6.0.3",
     "vfile-matter": "5.0.1",
     "zod": "4.6.7"
