@@ -25,7 +25,11 @@ import {
   type SeedTryResult,
   verifySeedBuildCommit,
 } from "./seed-try.js"
-import { archiveNotice, seedTryCheckout } from "./seed-try-archive.js"
+import {
+  archiveNotice,
+  type SavedSeedTry,
+  seedTryCheckout,
+} from "./seed-try-archive.js"
 import { runSeedTryChain } from "./seed-try-chain.js"
 import { keepSeedTry, seedTryKeepCommand } from "./seed-try-keep.js"
 import {
@@ -282,16 +286,18 @@ export async function seedTryBuildStage(
     await lookupSeedForTry(context.evidenceRoot, call.seed)
   }
   // A saved try can be resumed even if checkout or startup fails.
-  let openTry: { record: SeedTryRecord; tryFolder: string } | null = continuing
-    ? current
-    : null
+  let openTry: SavedSeedTry | null = continuing ? current : null
   let viewer: ViewerRunEmitter | undefined
   const notice = (text: string) => {
     options.terminal.write(text)
     viewer?.emitNotice(null, null, null, "info", text)
   }
   try {
-    const triesRoot = await seedTryCheckout(context.repoEduRoot)
+    const triesRoot = await seedTryCheckout(
+      context.repoEduRoot,
+      current,
+      seedTryRerunCommand(initial[0], call.verbose, call.plain),
+    )
     runtime.signal?.throwIfAborted()
     const continues =
       openTry?.record.chains.map((chain) =>

@@ -329,12 +329,7 @@ export async function runSeedTry(
     const previous =
       current === null
         ? null
-        : await archiveSeedTry(
-            triesRoot,
-            current.tryFolder,
-            current.record,
-            rerun,
-          )
+        : await archiveSeedTry(triesRoot, current, context, rerun)
     if (current !== null && previous?.created) {
       if (keptChainOf(current.record) === null)
         return {
@@ -905,7 +900,12 @@ export async function runSeedTry(
     reportMarkdown,
   )
   const record = await persist("finished")
-  const archive = await archiveSeedTry(triesRoot, tryFolder, record, rerun)
+  const archive = await archiveSeedTry(
+    triesRoot,
+    { tryFolder, record },
+    context,
+    rerun,
+  )
   return {
     status: "finished",
     outcome: "finished",

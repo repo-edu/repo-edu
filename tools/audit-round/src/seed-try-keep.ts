@@ -264,13 +264,22 @@ export async function keepSeedTry(
   const chain = resolveKeepChain(record, input.coder)
   const retry = seedTryKeepCommand(input.seedName, chain.index)
   const alreadyKept = keptChainOf(record)
-  const triesRoot = await seedTryCheckout(input.context.repoEduRoot)
+  const triesRoot = await seedTryCheckout(
+    input.context.repoEduRoot,
+    current,
+    retry,
+  )
   if (alreadyKept !== null) {
     const refusal = new Error(
       `Try of ${input.seedName} already kept chain ${alreadyKept.index}. Start a new try with pnpm audit-round file-audit build ${input.seedName} to try again.`,
     )
     if (chain !== alreadyKept) throw refusal
-    const archive = await archiveSeedTry(triesRoot, tryFolder, record, retry)
+    const archive = await archiveSeedTry(
+      triesRoot,
+      current,
+      input.context,
+      retry,
+    )
     const { removedCopies, removedBranches } = await removeArchivedCopies(
       triesRoot,
       tryFolder,
@@ -301,7 +310,7 @@ export async function keepSeedTry(
   const previous =
     record.status === "stopped"
       ? null
-      : await archiveSeedTry(triesRoot, tryFolder, record, retry)
+      : await archiveSeedTry(triesRoot, current, input.context, retry)
 
   const sourceCommits = [chain.build.commit, ...chain.series.commits]
   const lastCommit = chain.series.commits.at(-1) ?? chain.build.commit
@@ -387,7 +396,12 @@ export async function keepSeedTry(
   }
   const archive =
     previous ??
-    (await archiveSeedTry(triesRoot, tryFolder, updatedRecord, retry))
+    (await archiveSeedTry(
+      triesRoot,
+      { tryFolder, record: updatedRecord },
+      input.context,
+      retry,
+    ))
   const { removedCopies } = await removeArchivedCopies(
     triesRoot,
     tryFolder,

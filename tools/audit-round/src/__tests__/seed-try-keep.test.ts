@@ -428,9 +428,22 @@ test("keep leaves Repo Edu untouched when the archive checkout or an unarchived 
   const input = {
     context: { repoEduRoot: f.repoEduRoot, evidenceRoot: f.evidenceRoot },
     seedName,
-    coder: "1",
+    coder: "claude",
   }
-  await assert.rejects(keepSeedTry(input), /repo-edu-tries/)
+  await assert.rejects(keepSeedTry(input), (error: Error) => {
+    assert.match(error.message, /repo-edu-tries/)
+    assert.match(error.message, /The report was saved\. No chain was kept\./)
+    assert.match(
+      error.message,
+      /Could not tell whether main already includes create-result\/try-1/,
+    )
+    assert.match(
+      error.message,
+      /Rerun: pnpm audit-round file-audit keep create-result 2/,
+    )
+    assert.doesNotMatch(error.message, /stays local|Push main|file-audit build/)
+    return true
+  })
   assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
   assert.deepEqual(await readSeedTryRecord(f.firstFolder), f.record)
 

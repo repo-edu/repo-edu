@@ -832,16 +832,18 @@ tries. The runner never pushes. A try that can still continue stays on its local
    builds an archived try's name.
 2. Read every local build branch. Its tip must include the last recorded fix or, when there
    are no fixes, the recorded build commit. It must also include the last Repo Edu commit
-   in the chain's round data, even a clean audit record. The working folder can leave its
-   branch, so a push of `main` could otherwise miss that commit.
+   in the chain's round data, even a clean audit record. If the build has no recorded ID
+   and its working folder still exists, the branch must include that folder's `HEAD`.
+   A coder can commit off the branch and stop before the runner records the ID.
    Use `git commit-tree` with the previous tree and tip of
    `main` as tree and first parent. Further parents are the branch tips in build order, even
    for unfinished builds and trailing clean records. The message names the shared start and
    each build's number, coder and full ID. A branch still at the start has no commit and adds
    no parent. Use `git update-ref` with the previous tip so a concurrent write wins.
 3. If the lookup, branch check or write fails, stop even in a batch. Keep the worktrees and
-   branches. Repeat the command that called the archive. A failed lookup leaves the archive
-   status unknown. A named `build` completes a saved report's missing entry and returns.
+   branches. Repeat the command that called the archive. If the checkout or `main` is
+   unavailable for an ended try, both commands name the saved work and report that the
+   archive status is unknown. A named `build` completes a saved report's missing entry and returns.
    A `keep` on a finished or passed try completes that entry before applying the chain.
    Substituting `build` for `keep` could start a fresh try if the entry already exists.
 4. Leave the copies available after a report or a pass. At a keep or before a fresh try,

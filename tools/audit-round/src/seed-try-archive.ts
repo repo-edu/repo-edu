@@ -6,14 +6,29 @@ import { errorMessage } from "./feedback.js"
 import { readSeriesRoundData } from "./round-data-files.js"
 import { seedBuildNames, seedTryName } from "./round-paths.js"
 import {
+  isContinuingSeedTry,
   keptChainOf,
   type SeedTryRecord,
   seedTryCopyPath,
 } from "./seed-try-records.js"
 
+export type SavedSeedTry = {
+  readonly tryFolder: string
+  readonly record: SeedTryRecord
+}
+
 /** Only build and keep need the sibling checkout. */
-export function seedTryCheckout(repoEduRoot: string): Promise<string> {
-  return realpath(resolve(repoEduRoot, "../repo-edu-tries"))
+export async function seedTryCheckout(
+  repoEduRoot: string,
+  current: SavedSeedTry | null,
+  retry: string,
+): Promise<string> {
+  try {
+    return await realpath(resolve(repoEduRoot, "../repo-edu-tries"))
+  } catch (error) {
+    if (current === null || isContinuingSeedTry(current.record)) throw error
+    throw archiveFailure(current, retry, error)
+  }
 }
 
 /** Transfer the commit and its history without adding any refs in the receiving checkout. */
@@ -121,8 +136,33 @@ function savedWork(record: SeedTryRecord): string {
   ].join(" ")
 }
 
+/** Until the checkout and main are readable, the saved record alone cannot prove a push is safe. */
+function archiveFailure(
+  { tryFolder, record }: SavedSeedTry,
+  retry: string,
+  error: unknown,
+  notice?: string,
+): Error {
+  const name = seedTryName(tryFolder)
+  const status =
+    notice ?? `Could not tell whether main already includes ${name}.`
+  return new Error(
+    `Could not archive ${name}: ${errorMessage(error)}\n${savedWork(record)} ${status}\nRerun: ${retry}`,
+    { cause: error },
+  )
+}
+
 function buildLine(index: number, sha: string): string {
   return `Build ${index}: ${sha} `
+}
+
+async function commitId(cwd: string, ref: string): Promise<string> {
+  const { stdout } = await execa(
+    "git",
+    ["rev-parse", "--verify", `${ref}^{commit}`],
+    { cwd },
+  )
+  return stdout
 }
 
 /** A stopped round may have no commit. Earlier clean records still belong in the archive. */
@@ -140,21 +180,14 @@ async function lastAuditCommit(tryFolder: string, label: string | null) {
 /** Only an ended try comes here. Its record cannot tell whether the Git write succeeded. */
 export async function archiveSeedTry(
   cwd: string,
-  tryFolder: string,
-  record: SeedTryRecord,
+  current: SavedSeedTry,
+  context: { repoEduRoot: string },
   retry: string,
 ) {
+  const { tryFolder, record } = current
   const name = seedTryName(tryFolder)
-  const failure = (error: unknown, notice: string) =>
-    new Error(
-      `Could not archive ${name}: ${errorMessage(error)}\n${savedWork(record)} ${notice}\nRerun: ${retry}`,
-      { cause: error },
-    )
   const { head, sha } = await findArchiveEntry(cwd, name).catch((error) => {
-    throw failure(
-      error,
-      `Could not tell whether main already includes ${name}.`,
-    )
+    throw archiveFailure(current, retry, error)
   })
   if (sha !== undefined) return { sha, created: false }
 
@@ -163,24 +196,27 @@ export async function archiveSeedTry(
     const lines = [`Start: ${record.startCommit}`]
     for (const chain of record.chains.toSorted((a, b) => a.index - b.index)) {
       const { branch } = seedBuildNames(tryFolder, chain.index)
-      const { stdout: tip } = await execa(
-        "git",
-        ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`],
-        { cwd },
-      )
+      const tip = await commitId(cwd, `refs/heads/${branch}`)
       // The working folder can leave its branch. The list for keep omits clean audits.
       const lastChange = chain.series.commits.at(-1) ?? chain.build.commit
       const lastAudit = await lastAuditCommit(tryFolder, chain.series.label)
-      for (const recorded of new Set([lastChange, lastAudit])) {
-        if (recorded === null || recorded === tip) continue
+      const required = new Set([lastChange, lastAudit])
+      // An unfinished build may have committed before the runner saved its ID.
+      if (chain.build.commit === null) {
+        const copy = seedTryCopyPath(context.repoEduRoot, chain.copy)
+        if (await hasGitCheckout(copy))
+          required.add(await commitId(copy, "HEAD"))
+      }
+      for (const commit of required) {
+        if (commit === null || commit === tip) continue
         const check = await execa(
           "git",
-          ["merge-base", "--is-ancestor", recorded, tip],
+          ["merge-base", "--is-ancestor", commit, tip],
           { cwd, reject: false },
         )
         if (check.exitCode !== 0)
           throw new Error(
-            `Build ${chain.index}: could not confirm that ${branch} at ${tip} includes recorded commit ${recorded}.${check.stderr ? `\n${check.stderr}` : ""}`,
+            `Build ${chain.index}: could not confirm that ${branch} at ${tip} includes commit ${commit}.${check.stderr ? `\n${check.stderr}` : ""}`,
           )
       }
       const empty = tip === record.startCommit
@@ -207,7 +243,7 @@ export async function archiveSeedTry(
     await execa("git", ["update-ref", main, commit, head], { cwd })
     return { sha: commit, created: true }
   } catch (error) {
-    throw failure(error, archiveNotice(tryFolder, null))
+    throw archiveFailure(current, retry, error, archiveNotice(tryFolder, null))
   }
 }
 

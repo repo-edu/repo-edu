@@ -269,6 +269,7 @@ test("a missing repo-edu-tries stops build before startup without creating a che
   await rm(triesRoot, { recursive: true })
   assert.equal(await runBuild([seedName]), 1)
   assert.match(f.errors.at(-1) ?? "", /repo-edu-tries/)
+  assert.doesNotMatch(f.errors.at(-1) ?? "", /Could not archive|Rerun:/)
   assert.equal(f.releaseLookup.mock.callCount(), 0)
   await assert.rejects(stat(triesRoot), { code: "ENOENT" })
   await assert.rejects(stat(firstFolder), { code: "ENOENT" })
@@ -313,6 +314,7 @@ test("a thrown build or failed resume gives one named retry for the saved try", 
     const before = f.visible.length
     assert.equal(await runBuild(["next", "-v", "--plain"]), 1)
     assert.match(f.errors.at(-1) ?? "", reason)
+    assert.doesNotMatch(f.errors.at(-1) ?? "", /Could not archive|Rerun:/)
     assert.equal((await readSeedTryRecord(firstFolder))?.status, "stopped")
     const output = f.visible.slice(before).join("\n")
     assert.match(
@@ -439,6 +441,31 @@ test("an early keep requires the clean audit in the archive and picks only the b
   assert.equal(await git(f.repoRoot, "rev-parse", "HEAD"), kept)
 })
 
+test("an early keep waits for the branch to include an unfinished build's detached commit", async (t) => {
+  const { f, triesRoot, installed, keep } = await stoppedTry(t)
+  const branch = `${seedName}/try-1/build-2`
+  const main = await git(triesRoot, "rev-parse", "main")
+  const [, copy] = installed
+  await git(copy, "switch", "--detach")
+  await writeFile(join(copy, "unfinished"), "original\n")
+  const sibling = await commitAll(copy, "Incomplete sibling")
+
+  assert.equal(await keep(), 1)
+  const failure = f.errors.at(-1) ?? ""
+  assert.ok(failure.includes(branch), failure)
+  assert.ok(failure.includes(sibling), failure)
+  assert.match(failure, /Chain 1 is already in Repo Edu.*stays local/)
+  assert.doesNotMatch(failure, /Push main/)
+  assert.equal(await git(triesRoot, "rev-parse", "main"), main)
+  assert.equal(await git(copy, "rev-parse", "HEAD"), sibling)
+  const kept = await git(f.repoRoot, "rev-parse", "HEAD")
+
+  await git(copy, "switch", "-C", branch, sibling)
+  assert.equal(await keep(), 0, f.errors.join("\n"))
+  assert.equal(await git(triesRoot, "rev-parse", "main^3"), sibling)
+  assert.equal(await git(f.repoRoot, "rev-parse", "HEAD"), kept)
+})
+
 test("an early keep retries the archive and partial removal without picking twice or deleting a moved branch", async (t) => {
   const { f, triesRoot, firstFolder, startCommit, installed, keep } =
     await stoppedTry(t)
@@ -510,6 +537,13 @@ test("a failed early keep leaves the try open and a failed record save names the
   const { f, triesRoot, firstFolder, startCommit, installed, keep, record } =
     await stoppedTry(t)
   const root = await git(triesRoot, "rev-parse", "main")
+  const unavailable = join(f.root, "unavailable")
+  await rename(triesRoot, unavailable)
+  assert.equal(await keep(), 1)
+  assert.match(f.errors.at(-1) ?? "", /repo-edu-tries/)
+  assert.doesNotMatch(f.errors.at(-1) ?? "", /Could not archive|Rerun:/)
+  await rename(unavailable, triesRoot)
+
   await writeFile(join(f.repoRoot, seedSource), "local edit\n")
   assert.equal(await keep(), 1)
   assert.match(f.visible.at(-2) ?? "", /stays local/)
@@ -2013,6 +2047,24 @@ test("one push of main preserves conflicting builds and later tries after branch
   assert.doesNotMatch(f.visible.join("\n"), /Push main/)
   await rm(mainLock)
   const calls = (await f.prompts()).length
+  // The saved report makes this a retry of try 1, even before Git can read main.
+  const unavailable = join(f.root, "unavailable")
+  await rename(triesRoot, unavailable)
+  assert.equal(await runBuild([seedName, "-v", "--plain"]), 1)
+  const missingCheckout = f.errors.at(-1) ?? ""
+  assert.match(missingCheckout, /repo-edu-tries/)
+  assert.match(missingCheckout, /The report was saved\. No chain was kept\./)
+  assert.match(
+    missingCheckout,
+    /Could not tell whether main already includes create-result\/try-1/,
+  )
+  assert.match(
+    missingCheckout,
+    /Rerun: pnpm audit-round file-audit build create-result -v --plain/,
+  )
+  assert.doesNotMatch(missingCheckout, /stays local|Push main/)
+  await rename(unavailable, triesRoot)
+
   assert.equal(
     await runBuild([seedName], { settings: twoCoderSettings }),
     0,

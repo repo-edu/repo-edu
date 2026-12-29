@@ -293,10 +293,13 @@ includes every archived build, even the ones you leave out of Repo Edu.
 
 ### If archiving or removal stops
 
-1. **Build branch missing a recorded commit.** Preserve any newer work. Restore the named
-   branch in `repo-edu-tries` so it includes the reported commit. Repeat the command that stopped.
-2. **Archive status unknown during `keep`.** Repeat the same `keep` once Git can read `main`.
-   A new `build` could replace the try you meant to keep.
+1. **Build branch missing a commit.** An unfinished build can leave a commit in its working
+   folder before the runner saves the ID. Preserve that commit and any newer work. Restore the
+   named branch in `repo-edu-tries` so it includes the reported commit. If the working folder
+   left that branch, switch it back. Repeat the command that stopped.
+2. **Archive status unknown.** Restore access to `repo-edu-tries` and its `main` branch.
+   Repeat the command on the `Rerun:` line. Switching from `keep` to `build` could start
+   a new try and replace the one you meant to keep.
 3. **Report saved, archive missing.** Run `pnpm audit-round file-audit build <seed>` by
    name, even if a batch stopped. It finishes the archive and returns. A `keep` can also
    finish that archive before applying your choice.
