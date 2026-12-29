@@ -5,12 +5,16 @@ description: Workspace scripts, per-app targets, integration tests, and packagin
 
 ## Prerequisites
 
-- **Node.js** — see `.node-version` for the expected version
-- **pnpm** — installed globally (`npm install -g pnpm`)
+Install [pnpm](https://pnpm.io/installation) and run this command from the workspace root.
 
 ```bash
 pnpm install
 ```
+
+The root `package.json` pins pnpm in `packageManager` and Node.js in `devEngines.runtime`.
+pnpm downloads the Node.js version that CI uses and runs workspace scripts with it.
+Use `pnpm exec node` to run that version directly. To make plain `node` follow project
+versions in your shell, run `pnpm shim add node` once.
 
 ## Workspace scripts
 

@@ -7,9 +7,12 @@ description: Common setup, runtime, and workflow failures
 
 ### `pnpm install` fails
 
-- Verify Node version: `node -v` (requires Node 24).
-- Verify pnpm version: `pnpm -v` (requires pnpm 10+).
-- Delete `node_modules` and `pnpm-lock.yaml`, then run `pnpm install` again.
+Run `pnpm --version` from the workspace root and compare it with `packageManager`
+in the root `package.json`. If the Node.js download fails, check access to
+`nodejs.org` and retry `pnpm install` with the committed lockfile.
+
+After installation, `pnpm exec node --version` should match `devEngines.runtime.version`
+in the same file. Plain `node --version` may show a different system version.
 
 ### Docs build fails on unresolved imports
 

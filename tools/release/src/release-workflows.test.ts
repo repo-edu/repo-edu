@@ -23,10 +23,10 @@ describe("release workflow wiring", () => {
     return match[0]
   }
 
-  it("uses the root packageManager as the only pnpm version authority", async () => {
+  it("uses the root package.json for both pnpm and Node.js versions", async () => {
     const rootPackageJson = JSON.parse(
       await readFile(join(repoRoot, "package.json"), "utf8"),
-    ) as { packageManager?: unknown }
+    ) as { packageManager?: unknown; devEngines?: { runtime?: unknown } }
     const setupAction = await readFile(
       join(repoRoot, ".github/actions/setup/action.yml"),
       "utf8",
@@ -39,6 +39,18 @@ describe("release workflow wiring", () => {
     )
     assert.match(setupAction, /uses: pnpm\/action-setup@v\d+/)
     assert.doesNotMatch(setupAction, /^\s+version:\s*["']?\d/m)
+
+    assert.partialDeepStrictEqual(rootPackageJson.devEngines?.runtime, {
+      name: "node",
+      version: process.versions.node,
+      onFail: "download",
+    })
+    assert.match(setupAction, /uses: actions\/setup-node@v\d+/)
+    assert.match(
+      setupAction,
+      /^\s+node-version-file:\s*["']?package\.json["']?\s*$/m,
+    )
+    assert.doesNotMatch(setupAction, /^\s+node-version:/m)
   })
 
   it("local release preflight compiles and gates the CLI without a metafile", async () => {

@@ -60,7 +60,9 @@ Windows desktop app stores data under `%APPDATA%\repo-edu`.
 
 ## Development
 
-Building from source needs Node.js 24+ and pnpm 10+.
+Install [pnpm](https://pnpm.io/installation) to build from source. The root
+[`package.json`](package.json) pins pnpm and Node.js for local development and CI.
+`pnpm install` downloads the pinned Node.js runtime for workspace scripts.
 
 ```bash
 git clone https://github.com/repo-edu/repo-edu.git
