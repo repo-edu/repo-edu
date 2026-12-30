@@ -21,12 +21,12 @@ adding detail sections without disabling the model and effort filter.
 
 Under the default filter:
 
-- Audit-derived sections (auditors, paired auditors, vetter pairs, vetters by auditor, vetter times,
-  winner tables and attached later rulings) read rounds whose auditor ran at `xhigh` and is not in
-  `modelReadOutExclusions`. An included `xhigh` auditor round reviewed by a non-`xhigh` or excluded
-  vetter stays included, paired auditor tables require at least two included lanes on a parallel
-  round and opener counts still check each plan's actual first complete round in that class
-  (skipping plans whose first complete round ran two or more lanes).
+- Audit-derived sections (auditors, paired auditors, auditor pairs, vetter pairs, vetters by
+  auditor, vetter times, winner tables and attached later rulings) read rounds with an `xhigh`
+  auditor outside `modelReadOutExclusions`. An included `xhigh` auditor round reviewed by a
+  non-`xhigh` or excluded vetter stays included, paired auditor tables require at least two included
+  lanes on a parallel round and opener counts still check each plan's actual first complete round in
+  that class (skipping plans whose first complete round ran two or more lanes).
 - Vetter pairs, vetters by auditor and vetter times also exclude non-`xhigh` and
   `modelReadOutExclusions` vetter runs from both rows and panel averages. For an included round,
   winner rows still list the full panel, whatever each vetter's model or effort. Attached
@@ -53,7 +53,8 @@ list. A plan without a ready marker has no recorded start for that whole sample.
 It prints the selected sections in this order.
 
 1. Planning auditors and implementation auditors.
-2. Planning paired auditors and implementation paired auditors.
+2. Planning paired auditors and implementation paired auditors, each summary followed by its
+   auditor pairs.
 3. Planning and implementation vetter pairs, then planning and implementation vetters by auditor,
    then vetter times for each class.
 4. Coders.
@@ -96,9 +97,9 @@ time.
 
 ## Ranges
 
-Every auditor, paired-auditor, vetter-pair, vetters-by-auditor and rounds-by-plan part prints twice
-in each work class. The one coder
-part prints twice without a work class. Each heading names the findings it counts. The first section
+Every auditor, paired-auditor, auditor-pair, vetter-pair, vetters-by-auditor and rounds-by-plan
+part prints twice in each work class. The coder part prints twice without a work class.
+Each heading names the findings it counts. The first section
 counts A and B findings. The second counts C findings only, so models can be compared on C findings
 independently of their serious findings. `tierRanges` in `round-data-findings.ts` lists the two
 groups.
@@ -169,7 +170,7 @@ includes rounds that read different heads.
 - Paired tables count only complete parallel plan and implementation rounds where two or more
   included lanes read the same head. Commit-series, seed-try chain and file-audit rounds stay out of
   `models`.
-- Each table prints one row per auditor (no table per pair of auditors) with `Reads`, `Alone`,
+- Each summary prints one row per auditor with `Reads`, `Alone`,
   `Shared`, `Missed`, `Vet survival`, `Ruling wins` and `Minutes per read`.
 - `Alone`, `Shared` and `Missed` come from `countParallelRoundComparison` in
   `file-audit-auditors.ts` for kept faults whose settled tier falls in the section's range after
@@ -185,6 +186,20 @@ includes rounds that read different heads.
   `file-audit-auditors.ts` print the Lincoln-Petersen missed-by-both estimate (in `shared rounds`)
   for every pair of distinct auditors that read side by side in two-auditor paired rounds and shared
   at least one kept fault in that range.
+
+## Auditor pairs
+
+Each paired auditor summary and its estimates are followed by a table comparing auditors on just
+the reads they shared. This keeps results against different auditors separate.
+
+- `models-auditors.ts` pairs each included read with every read by a different model or effort in
+  the same round. Three distinct auditors give three comparisons. A second read by the same model
+  and effort counts separately against each other auditor. It never forms a pair with itself.
+- The table lists one row per pair in model and effort order, even when the order of the reads
+  changed between rounds. `Shared reads` counts those comparisons.
+- `Found by 1` and `Found by 2` each sum that auditor's `Alone` and `Shared` counts on those reads.
+  Each gets credit for a fault both found. The last three columns count comparisons where the first
+  found more, the second found more or they tied, including ties at zero.
 
 ## Vetter pairs
 

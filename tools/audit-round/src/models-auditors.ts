@@ -27,6 +27,7 @@ import {
   escapeCell,
   leaderFirst,
   numberText,
+  titleCase,
   yieldText,
 } from "./models-format.js"
 import type { TierRange } from "./round-data-findings.js"
@@ -179,20 +180,72 @@ function pairedAuditorReadings(
   ])
 }
 
-/**
- * Paired parallel-round auditor table for one work class and tier range, with
- * one row per auditor and the two-auditor missed-faults estimate below it.
- */
-export function pairedAuditorSection(
-  rounds: readonly PairedAuditorRound[],
+type AuditorPair = {
+  readonly first: string
+  readonly second: string
+  firstFound: number
+  secondFound: number
+  firstMore: number
+  secondMore: number
+  ties: number
+}
+
+function auditorPairTable(
+  rounds: readonly (readonly PairedRoundAuditorEntry[])[],
+  workClass: WorkClass,
+): string[] {
+  const pairs = new Map<string, AuditorPair>()
+  for (const reads of rounds) {
+    for (const first of reads) {
+      for (const second of reads) {
+        // Compare distinct auditors once in the same order across rounds.
+        if (first.auditor >= second.auditor) continue
+        const key = JSON.stringify([first.auditor, second.auditor])
+        const pair = pairs.get(key) ?? {
+          first: first.auditor,
+          second: second.auditor,
+          firstFound: 0,
+          secondFound: 0,
+          firstMore: 0,
+          secondMore: 0,
+          ties: 0,
+        }
+        const firstFound = first.alone + first.shared
+        const secondFound = second.alone + second.shared
+        pair.firstFound += firstFound
+        pair.secondFound += secondFound
+        if (firstFound > secondFound) pair.firstMore += 1
+        else if (firstFound < secondFound) pair.secondMore += 1
+        else pair.ties += 1
+        pairs.set(key, pair)
+      }
+    }
+  }
+  if (pairs.size === 0)
+    return [`No two distinct ${workClass} auditors have a shared read.`]
+  const rows = [...pairs.values()].sort(
+    (a, b) =>
+      a.first.localeCompare(b.first) || a.second.localeCompare(b.second),
+  )
+  return [
+    "| Auditor 1 | Auditor 2 | Shared reads | Found by 1 | Found by 2 | 1 found more | 2 found more | Ties |",
+    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ...rows.map((row) => {
+      const reads = row.firstMore + row.secondMore + row.ties
+      return `| ${escapeCell(row.first)} | ${escapeCell(row.second)} | ${reads} | ${row.firstFound} | ${row.secondFound} | ${row.firstMore} | ${row.secondMore} | ${row.ties} |`
+    }),
+  ]
+}
+
+function pairedAuditorTable(
+  classRounds: readonly PairedAuditorRound[],
   workClass: WorkClass,
   range: TierRange,
 ): string[] {
-  const classRounds = rounds.filter((round) => round.workClass === workClass)
   if (classRounds.length === 0)
     return [`No ${workClass} rounds qualify for this paired comparison.`]
   const rows = pairedAuditorReadings(classRounds, range)
-  const table = [
+  return [
     "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ...rows.map((row) => {
@@ -204,21 +257,32 @@ export function pairedAuditorSection(
       return `| ${escapeCell(modelText(row.identity))} | ${row.reads} | ${row.alone} | ${row.shared} | ${row.missed} | ${ratioCell(row.counts.kept, totalClaims)} | ${ratioCell(row.rulingWins, row.ruled)} | ${numberText(row.minutes / row.reads)} |`
     }),
   ]
-  const pairInputs: PairedRoundAuditorEntry[][] = classRounds.map((round) =>
+}
+
+/** Show each auditor across all peers, then each pair on just their shared reads. */
+export function pairedAuditorSection(
+  rounds: readonly PairedAuditorRound[],
+  workClass: WorkClass,
+  range: TierRange,
+): string[] {
+  const classRounds = rounds.filter((round) => round.workClass === workClass)
+  const pairInputs = classRounds.map((round) =>
     round.lanes.map((lane) => ({
       auditor: modelText(lane.identity),
       alone: lane.ranges[range].alone,
       shared: lane.ranges[range].shared,
     })),
   )
-  const estimates = estimatePairedMissed(pairInputs)
-  if (estimates.length === 0) return table
   return [
-    ...table,
-    ...estimates.flatMap((estimate) => [
+    ...pairedAuditorTable(classRounds, workClass, range),
+    ...estimatePairedMissed(pairInputs).flatMap((estimate) => [
       "",
       formatPairedMissedLine(estimate, "round", "rounds"),
     ]),
+    "",
+    `## ${titleCase(workClass)} auditor pairs, ${range} findings`,
+    "",
+    ...auditorPairTable(pairInputs, workClass),
   ]
 }
 

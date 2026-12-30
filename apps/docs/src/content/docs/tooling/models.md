@@ -39,12 +39,12 @@ Pass `--all-models` to include every excluded model and recorded effort and omit
 
 Without `--all-models`:
 
-- Audit-derived sections (auditors, paired auditors, vetter pairs, vetters by auditor, vetter times,
-  winner tables and attached later rulings) read rounds whose auditor ran at `xhigh` and is not in
-  `modelReadOutExclusions`. An included `xhigh` auditor still keeps its rounds that a non-`xhigh`
-  or excluded vetter reviewed, paired auditor tables require at least two included auditors on a
-  parallel round and opener counts still check each plan's actual first complete round in that class
-  (skipping plans whose first complete round ran two or more lanes).
+- Audit-derived sections (auditors, paired auditors, auditor pairs, vetter pairs, vetters by
+  auditor, vetter times, winner tables and attached later rulings) read rounds with an `xhigh`
+  auditor outside `modelReadOutExclusions`. An included `xhigh` auditor still keeps its rounds that
+  a non-`xhigh` or excluded vetter reviewed, paired auditor tables require at least two included
+  auditors on a parallel round and opener counts still check each plan's actual first complete round
+  in that class (skipping plans whose first complete round ran two or more lanes).
 - Vetter pairs, vetters by auditor and vetter times exclude non-`xhigh` and
   `modelReadOutExclusions` vetter runs from rows and panel averages. For an included round, winner
   rows still list the full panel, and attached later-ruling rows still list every party the ruling
@@ -78,10 +78,8 @@ The read-out compares rather than ranks by taste:
 2. **Paired auditors** have separate planning and implementation tables apart from the same-plan
    comparison above. They count only complete parallel plan and implementation rounds where two or
    more included auditors read the same head (commit-series, seed-try chain and file-audit rounds
-   stay out). Each table prints one row per auditor (no table per pair) with reads (`Reads`), solo
-   catches (`Alone`), shared catches (`Shared`), misses (`Missed`), vet survival, ruling wins and
-   time per read, followed by the two-auditor Lincoln-Petersen estimate of faults missed by both
-   (in `shared rounds`) when two distinct auditors shared at least one kept fault in that range.
+   stay out). The summary combines all of an auditor's parallel reads. The **Auditor pairs** table
+   that follows shows how that auditor did against each of the others separately.
 3. **Vetter pairs** have separate planning and implementation tables. Each row compares two vetters
    on the findings of its range they both judged on one panel. Where the two vetters split and the
    round stored a winner, that winner says which of them was right, whether you or the ruler named
@@ -109,13 +107,13 @@ The read-out compares rather than ranks by taste:
    comparison. It changes no auditor or vetter count. See
    [`pnpm audit-round disprove`](/repo-edu/tooling/disprove/).
 
-In both planning and implementation, auditors, paired auditors, vetter pairs and vetters by auditor
-have one table for A and B findings and another for C findings only. Coders use the same two
-groups. Auditor and coder tables use the original audit tier (on a finished merge, coder tables use
-the highest reported tier across the merged group's linked report findings). In paired-auditor
-tables, `Alone`, `Shared` and `Missed` use each kept fault's settled tier after review and later
-rulings, while `Vet survival` and `Ruling wins` use the original audit tier. Vetter-pair and
-vetters-by-auditor tables use the highest tier given by the auditor or any vetter.
+In both planning and implementation, auditors, paired auditors, auditor pairs, vetter pairs and
+vetters by auditor have one table for A and B findings and another for C findings only. Coders use
+the same groups. Auditor and coder tables use the original audit tier (on a finished merge, coder
+tables use the highest reported tier across the merged group's linked report findings). In
+paired-auditor tables, `Alone`, `Shared` and `Missed` use each kept fault's settled tier after
+review and later rulings, while `Vet survival` and `Ruling wins` use the original audit tier.
+Vetter-pair and vetters-by-auditor tables use the highest tier given by the auditor or any vetter.
 
 The auditor tables carry no evaluation and no recommendation. The best model is the top row of the
 main table, and the time stands in its own column. Coder recommendations keep the direct
@@ -131,14 +129,14 @@ only in the A/B auditor figures and gets a zero-read row if its auditor has no r
 
 ## Output
 
-The report prints auditors, paired auditors, vetter pairs, vetters by auditor, vetter times and
-coders first, followed by `Later rulings`. With `--winners` or `--all`, the ruling and ruler winner
-tables appear between coders and later rulings. Each auditor, paired-auditor, vetter-pair,
-vetters-by-auditor and coder part has two sections, whose headings end in `A/B findings` and
-`C findings`. Under `--all`, the report also shows the C vetters by auditor and judge after the
-vetters by auditor, and at the end planning and implementation rounds by plan for each range,
-followed by excluded plans. Each auditor section prints its main table, then a second table under
-`Fewer than 5 shared plans:` when a model is below that floor.
+The report prints auditors, paired auditors, auditor pairs, vetter pairs, vetters by auditor, vetter
+times and coders first, followed by `Later rulings`. With `--winners` or `--all`, the ruling and
+ruler winner tables appear between coders and later rulings. Each auditor, paired-auditor,
+auditor-pair, vetter-pair, vetters-by-auditor and coder part has two sections ending in
+`A/B findings` and `C findings`. Under `--all`, the report also shows the C vetters by auditor and
+judge after the vetters by auditor, and at the end planning and implementation rounds by plan for
+each range, followed by excluded plans. Each auditor section prints its main table, then a second
+table under `Fewer than 5 shared plans:` when a model is below that floor.
 
 1. **Auditor tables** sort by the gap between the model's findings per read and the other auditors'
    findings per read, then by time. Each side shows its kept findings in reads, such as
@@ -153,16 +151,18 @@ followed by excluded plans. Each auditor section prints its main table, then a s
    auditor gets a bullet above the main table, where `--auditor` on the first round of a later plan
    can correct the count (an `--auditor` call applies no automatic decision, so you start the
    automatic series with the next command). Other models share one line below the last table.
-2. **Paired auditor tables** stand beside the same-plan comparison tables for complete parallel plan
-   and implementation rounds with two or more included lanes on the same head. Each table prints one
-   row per auditor sorted by net solo catches minus misses per paired read, then by audit plus
-   rebuttal minutes per read. `Alone`, `Shared` and `Missed` count kept faults whose settled tier
-   falls in the section's range after later rulings; `Vet survival` shows the fraction and
-   percentage of the auditor's reported findings in that range that stayed kept; `Ruling wins` shows
-   the fraction and percentage of ruled findings in that range where the round winner or attached
-   later ruling proved the auditor right. When two distinct auditors ran two-auditor paired rounds
-   together and shared at least one kept fault in that range, a Lincoln-Petersen missed-by-both
-   estimate (in `shared rounds`) prints below the table.
+2. **Paired auditors** and **Auditor pairs** appear together by default for each range.
+   1. The summary lists one row per auditor sorted by solo catches minus misses per paired read,
+      then by audit plus rebuttal minutes per read. `Alone`, `Shared` and `Missed` count kept faults
+      at their settled tier after later rulings. `Vet survival` shows how many reported findings
+      stayed kept. `Ruling wins` shows how often a ruling proved the auditor right. When two
+      distinct auditors shared at least one kept fault in that range in two-auditor rounds, a
+      Lincoln-Petersen estimate of faults missed by both appears below the summary.
+   2. The pair table lists two auditors side by side for just their `Shared reads`. Three distinct
+      auditors in a round give three pairs. `Found by 1` and `Found by 2` total each auditor's
+      kept faults at their settled tier. A fault both found counts for each. The last three
+      columns show how often each found more and how often they tied. A read where neither found
+      a fault in that range counts as a tie.
 3. **Vetter-pair tables** have one row per pair of vetters, where a vetter is a model and an effort.
    A row counts the findings of its range both vetters judged on one panel, the splits with a stored
    winner, yours or the ruler's, and how each such split ended: vetter 1 right, vetter 2 right, both

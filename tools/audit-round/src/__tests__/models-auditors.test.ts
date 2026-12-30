@@ -19,7 +19,7 @@ import {
   writeRoundData,
   writeRoundEntries,
 } from "../round-data-files.js"
-import type { RoundFinding } from "../round-data-findings.js"
+import type { RoundFinding, TierRange } from "../round-data-findings.js"
 import type { Assistant } from "../selection.js"
 import { testSettings } from "./configured-runner.js"
 import {
@@ -52,6 +52,21 @@ const pairedHeader = [
   "| Model | Reads | Alone | Shared | Missed | Vet survival | Ruling wins | Minutes per read |",
   "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
 ] as const
+
+const pairHeader = [
+  "| Auditor 1 | Auditor 2 | Shared reads | Found by 1 | Found by 2 | 1 found more | 2 found more | Ties |",
+  "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+] as const
+
+function auditorPairs(
+  report: string,
+  workClass: "Planning" | "Implementation",
+  range: TierRange,
+) {
+  return report
+    .split(`## ${workClass} auditor pairs, ${range} findings\n\n`)[1]
+    .split("\n\n")[0]
+}
 
 export const modelSamples = (
   yields: readonly number[],
@@ -1520,6 +1535,31 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   ])
 
   const defaultReport = await modelsReport(f.runtime, testSettings)
+  // Both caught two B faults on the first read. Only alpha caught one on the second.
+  assert.equal(
+    auditorPairs(defaultReport, "Planning", "A/B"),
+    [
+      ...pairHeader,
+      "| audit-alpha xhigh | audit-beta xhigh | 2 | 3 | 2 | 1 | 0 | 1 |",
+    ].join("\n"),
+  )
+  // The B downgraded to C puts alpha ahead on the first read. The second ties at zero.
+  assert.equal(
+    auditorPairs(defaultReport, "Planning", "C"),
+    [
+      ...pairHeader,
+      "| audit-alpha xhigh | audit-beta xhigh | 2 | 2 | 1 | 1 | 0 | 1 |",
+    ].join("\n"),
+  )
+  for (const range of ["A/B", "C"] as const) {
+    assert.equal(
+      auditorPairs(defaultReport, "Implementation", range),
+      [
+        ...pairHeader,
+        "| audit-alpha xhigh | audit-beta xhigh | 1 | 0 | 0 | 0 | 0 | 1 |",
+      ].join("\n"),
+    )
+  }
   // audit-alpha A/B across 2 included paired rounds:
   //   Alone 2 (r1 #2, r2 #1), Shared 1 (r1 #1), Missed 1 (r1 #3) -> net +1 / 2 = +0.5
   //   Vet survival: 3 kept out of 4 reported A/B (r1 #1, #2, #4 downgraded; r2 #1) = 3/4 (75%)
@@ -1573,6 +1613,14 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   const allModelsReport = await modelsReport(f.runtime, testSettings, {
     allModels: true,
   })
+  assert.equal(
+    auditorPairs(allModelsReport, "Planning", "A/B"),
+    [
+      ...pairHeader,
+      "| audit-alpha xhigh | audit-beta xhigh | 2 | 3 | 2 | 1 | 0 | 1 |",
+      "| audit-alpha xhigh | audit-high high | 1 | 1 | 0 | 1 | 0 | 0 |",
+    ].join("\n"),
+  )
   assert.match(
     planningPairedAuditors(allModelsReport, "A/B"),
     /\| audit-alpha xhigh \| 3 \| 3 \| 1 \| 1 \| 4\/5 \(80%\) \| 1\/1 \(100%\) \| 3\.0 \|/,
@@ -1613,6 +1661,13 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   })
   const afterVet = await modelsReport(f.runtime, testSettings)
   assert.equal(
+    auditorPairs(afterVet, "Planning", "A/B"),
+    [
+      ...pairHeader,
+      "| audit-alpha xhigh | audit-beta xhigh | 2 | 2 | 2 | 1 | 1 | 0 |",
+    ].join("\n"),
+  )
+  assert.equal(
     planningPairedAuditors(afterVet, "A/B"),
     [
       ...pairedHeader,
@@ -1632,6 +1687,62 @@ test("paired models tables separate parallel rounds from sequential rounds and r
   assert.equal(
     implementationPairedAuditors(filteredReport, "A/B"),
     "No implementation rounds qualify for this paired comparison.",
+  )
+  assert.equal(
+    auditorPairs(filteredReport, "Planning", "A/B"),
+    "No two distinct planning auditors have a shared read.",
+  )
+})
+
+test("auditor pairs compare every pair in a parallel round and keep the same order on later reads", async (t) => {
+  const f = await modelFixture(t)
+  const file = join(f.roundRoot, "pairs-impl-rounds.json")
+  const target = "pairs-impl-audit-01..01"
+  const commits = [{ repository: "repo-edu" as const, sha: "1".repeat(40) }]
+  const alpha = { assistant: "claude", model: "alpha" } as const
+  const beta = { assistant: "codex", model: "beta" } as const
+  const gamma = { assistant: "gemini", model: "gamma" } as const
+  writeRoundEntries(
+    file,
+    parallelLanes(
+      { target, scope: "1", started: "2026-10-02T10:00:00.000Z", commits },
+      [gamma, { ...beta, findings: findings(2, "beta") }, alpha],
+    ),
+  )
+  writeRoundEntries(
+    file,
+    parallelLanes(
+      {
+        target,
+        scope: "1",
+        round: 2,
+        started: "2026-10-03T10:00:00.000Z",
+        commits,
+      },
+      [{ ...alpha, findings: findings(1, "alpha") }, beta],
+    ),
+  )
+
+  const report = await modelsReport(f.runtime, testSettings)
+  assert.equal(
+    auditorPairs(report, "Implementation", "A/B"),
+    [
+      ...pairHeader,
+      "| alpha xhigh | beta xhigh | 2 | 1 | 2 | 1 | 1 | 0 |",
+      "| alpha xhigh | gamma xhigh | 1 | 0 | 0 | 0 | 0 | 1 |",
+      "| beta xhigh | gamma xhigh | 1 | 2 | 0 | 1 | 0 | 0 |",
+    ].join("\n"),
+  )
+  const filtered = await modelsReport(f.runtime, {
+    ...testSettings,
+    modelReadOutExclusions: ["beta"],
+  })
+  assert.equal(
+    auditorPairs(filtered, "Implementation", "A/B"),
+    [
+      ...pairHeader,
+      "| alpha xhigh | gamma xhigh | 1 | 0 | 0 | 0 | 0 | 1 |",
+    ].join("\n"),
   )
 })
 
@@ -1864,6 +1975,13 @@ test("all three auditor tables label duplicate-lane observations in reads while 
   ])
 
   const report = await modelsReport(f.runtime, testSettings, { all: true })
+  assert.equal(
+    auditorPairs(report, "Planning", "A/B"),
+    [
+      ...pairHeader,
+      "| audit-other xhigh | audit-same xhigh | 1 | 1 | 1 | 0 | 0 | 1 |",
+    ].join("\n"),
+  )
   assert.equal(
     planningPairedAuditors(report, "A/B"),
     [

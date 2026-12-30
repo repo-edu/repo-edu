@@ -251,11 +251,7 @@ export const implementationAuditors = (report: string, range: TierRange) =>
 export const planningPairedAuditors = (report: string, range: TierRange) =>
   report
     .split(`## Planning paired auditors, ${range} findings\n\n`)[1]
-    .split(
-      range === "A/B"
-        ? "\n\n## Planning paired auditors, C findings"
-        : "\n\n## Implementation paired auditors",
-    )[0]
+    .split("\n\n## ")[0]
 /** The body of one implementation paired auditor section, named by its tier range. */
 export const implementationPairedAuditors = (
   report: string,
@@ -263,11 +259,7 @@ export const implementationPairedAuditors = (
 ) =>
   report
     .split(`## Implementation paired auditors, ${range} findings\n\n`)[1]
-    .split(
-      range === "A/B"
-        ? "\n\n## Implementation paired auditors, C findings"
-        : "\n\nPaired tables count only",
-    )[0]
+    .split("\n\n## ")[0]
 /** The body of one coder section, named by its tier range. */
 export const coderSection = (report: string, range: TierRange) =>
   report
