@@ -5,7 +5,7 @@ import type {
   ViewerEvent,
   ViewerRunEntry,
 } from "@repo-edu/audit-round/viewer-protocol"
-import { Window } from "happy-dom"
+import { type Element as DOMElement, Window } from "happy-dom"
 import React from "react"
 import {
   SSE_EVENT_REPLAY_COMPLETE,
@@ -179,6 +179,12 @@ async function mountViewer(
   return {
     window,
     container,
+    async click(button: DOMElement | null | undefined) {
+      assert.ok(button instanceof window.HTMLButtonElement)
+      await React.act(async () => {
+        button.click()
+      })
+    },
     latestSource(urlPrefix: string): MockEventSource {
       const matches = MockEventSource.instances.filter((instance) =>
         instance.url.startsWith(urlPrefix),
@@ -191,7 +197,7 @@ async function mountViewer(
 }
 
 test("watch slot header, phase chip, round pill, report card and red-watch notice render grade colours and keep scroll at top", async (t) => {
-  const { window, container, latestSource } = await mountViewer(
+  const { window, container, click, latestSource } = await mountViewer(
     t,
     "/runs/watch-plan",
   )
@@ -444,21 +450,6 @@ test("watch slot header, phase chip, round pill, report card and red-watch notic
   const runBarBadge = container.querySelector('main [data-status="red-watch"]')
   assert.equal(runBarBadge?.textContent, "red watch")
 
-  // History dropdown row displays RED WATCH status badge.
-  await React.act(async () => {
-    historyTrigger.dispatchEvent(
-      new window.PointerEvent("pointerdown", {
-        button: 0,
-        ctrlKey: false,
-        bubbles: true,
-      }),
-    )
-  })
-  const historyRowBadge = window.document.querySelector(
-    'a[data-run-id="watch-plan"] [data-status="red-watch"]',
-  )
-  assert.equal(historyRowBadge?.textContent, "red watch")
-
   // Round pills mark amber and red grades across rounds without red ring strokes.
   const round1Pill = container.querySelector('[data-round-pill="round-1"]')
   const round2Pill = container.querySelector('[data-round-pill="round-2"]')
@@ -506,10 +497,110 @@ test("watch slot header, phase chip, round pill, report card and red-watch notic
     redNotice.textContent ?? "",
     /Auditor sequence stopped: the watch graded red\./,
   )
+
+  // The earlier watch and fix keep the run status without the later warning.
+  await click(round1Pill)
+  assert.ok(
+    container.querySelector(
+      'section[data-slot-key="watch"][data-watch-grade="amber"]',
+    ),
+  )
+  assert.ok(container.querySelector('main [data-status="red-watch"]'))
+  assert.equal(container.querySelector("[data-red-watch-notice]"), null)
+
+  // Even a log containing only the stop notice is available from any round.
+  const runLog = [...container.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Run log (1)"),
+  )
+  await click(runLog)
+  assert.equal(
+    container.querySelector("[data-red-watch-notice]")?.textContent,
+    redNotice.textContent,
+  )
+  await click(runLog)
+  assert.equal(container.querySelector("[data-red-watch-notice]"), null)
+  await click(container.querySelector('[data-phase-pill="round-1::fix"]'))
+  assert.equal(container.querySelector("[data-red-watch-notice]"), null)
+
+  await click(round2Pill)
+  assert.ok(container.querySelector('section[data-slot-key="fix"]'))
+  assert.ok(container.querySelector("[data-red-watch-notice]"))
+
+  // History dropdown row displays RED WATCH status badge.
+  await React.act(async () => {
+    historyTrigger.dispatchEvent(
+      new window.PointerEvent("pointerdown", {
+        button: 0,
+        ctrlKey: false,
+        bubbles: true,
+      }),
+    )
+  })
+  const historyRowBadge = window.document.querySelector(
+    'a[data-run-id="watch-plan"] [data-status="red-watch"]',
+  )
+  assert.equal(historyRowBadge?.textContent, "red watch")
+})
+
+test("a deferral stop reported by the parent belongs to the chained round of this run", async (t) => {
+  const { container, click, latestSource } = await mountViewer(
+    t,
+    "/runs/resumed",
+  )
+  const stream = latestSource("/api/runs/resumed/events")
+  const watch = {
+    type: "report",
+    laneId: "default",
+    slotKey: "watch",
+    kind: "watch",
+    path: null,
+    content: "Watch report",
+  } as const
+  const events: ViewerEvent[] = [
+    { ...watch, runId: "prior", roundId: "defer", timestamp: 1, grade: "red" },
+    {
+      ...watch,
+      runId: "resumed",
+      roundId: "parent",
+      timestamp: 2,
+      grade: "amber",
+    },
+    {
+      ...watch,
+      runId: "resumed",
+      roundId: "defer",
+      timestamp: 3,
+      grade: "red",
+    },
+    {
+      runId: "resumed",
+      timestamp: 4,
+      type: "notice",
+      laneId: "default",
+      roundId: "parent",
+      slotKey: null,
+      level: "warning",
+      text: "Automatic auditor series stopped because the chained deferral round ended with red watch.",
+    },
+  ]
+  await React.act(async () => {
+    for (const event of events)
+      stream.emitMessage(SSE_EVENT_VIEWER_EVENT, event)
+  })
+
+  await click(container.querySelector('[data-round-pill="defer"]'))
+  assert.ok(container.querySelector("[data-red-watch-notice]"))
+  await click(container.querySelector('[data-round-pill="parent"]'))
+  assert.equal(container.querySelector("[data-red-watch-notice]"), null)
+  await click(container.querySelector('[data-earlier-round="true"]'))
+  assert.equal(container.querySelector("[data-red-watch-notice]"), null)
 })
 
 test("green watch renders green badge while failed watch keeps FAILED status without grade badge", async (t) => {
-  const { container, latestSource } = await mountViewer(t, "/runs/watch-states")
+  const { container, click, latestSource } = await mountViewer(
+    t,
+    "/runs/watch-states",
+  )
   const t0 = 1_700_200_000_000
 
   const runSummary: ViewerRunEntry = {
@@ -668,14 +759,10 @@ test("green watch renders green badge while failed watch keeps FAILED status wit
   )
 
   // Switch back to Round 1 to check green watch badge.
-  const greenRoundPill = container.querySelector(
-    '[data-round-pill="round-1"]',
-  ) as HTMLButtonElement | null
+  const greenRoundPill = container.querySelector('[data-round-pill="round-1"]')
   assert.ok(greenRoundPill)
   assert.equal(greenRoundPill.getAttribute("data-watch-grade"), "green")
-  await React.act(async () => {
-    greenRoundPill.click()
-  })
+  await click(greenRoundPill)
 
   const greenChip = container.querySelector(
     '[data-phase-pill="round-1::watch"]',
@@ -700,7 +787,10 @@ test("green watch renders green badge while failed watch keeps FAILED status wit
 })
 
 test("seed-try chain red-watch warning renders prominently above the workspace with red-watch status on the coder entry and coloured strip", async (t) => {
-  const { container, latestSource } = await mountViewer(t, "/runs/seed-red")
+  const { container, click, latestSource } = await mountViewer(
+    t,
+    "/runs/seed-red",
+  )
   const t0 = 1_700_300_000_000
 
   const runSummary: ViewerRunEntry = {
@@ -961,4 +1051,9 @@ test("seed-try chain red-watch warning renders prominently above the workspace w
     redNotice.textContent ?? "",
     /paused because the watch graded red/,
   )
+
+  await click(container.querySelector('[data-coder-entry="chain-2"]'))
+  assert.equal(container.querySelector("[data-red-watch-notice]"), null)
+  await click(coder1)
+  assert.ok(container.querySelector("[data-red-watch-notice]"))
 })

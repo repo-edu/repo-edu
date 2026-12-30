@@ -115,12 +115,18 @@ one minute and hours and minutes (`1:58 h`) from one hour.
    eligible round (staying on the live round's status even while you read an earlier round or a
    ruling waits, and surviving reloads or second windows), and clears when the run ends. If the
    run's connection is gone when clicked, a short error appears beside the button without claiming
-   `Stopping` or retrying. **Run log** appears when routine notices exist in the shown run and
-   lists every notice outside a slot in event order, including seed-try chain notices (tagged with
-   their coder's name) and answered ruling summaries. Earlier run notices and ruling answers stay
-   in the original run in **History**, while phase warnings such as compaction notices stay inside
-   their slot pane across round switches. Warnings, red-watch stop notices (styled in red) and
-   direct-fix notices from the shown run (including chains) stay prominent above the workspace.
+   `Stopping` or retrying.
+
+   When a red watch stops the run, the run bar keeps its **red watch** badge as you browse.
+   The detailed warning appears above the workspace only while you read a phase of the round
+   whose watch graded red. In a seed try it belongs to that coder's round. Other warnings and
+   direct-fix notices from the shown run stay prominent across rounds.
+
+   **Run log** appears whenever the shown run has routine notices or a red-watch stop notice.
+   Expand it from any round to see every notice outside a slot in event order, including the
+   full stop notice, seed-try chain notices tagged with the coder's name and answered ruling
+   summaries. Earlier run notices and ruling answers stay in the original run in **History**.
+   Phase warnings such as compaction notices stay inside their slot pane across round switches.
 
 3. **Round strip, phase row and slim lane bar.** As soon as a round has a started phase or a ruling
    request, one horizontally

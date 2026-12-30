@@ -106,8 +106,8 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   `RunSwitcher.tsx` (including the closed **History** button dot, `#N/total` position and hover
   tooltip showing ending status, title, target and command), `RunView.tsx` (including **Stop after
   round**, **Follow latest**, amber `ruling` chips per waiting ruling naming the coder in a seed
-  try, **Run log** with coder badges on chain notices, prominent warnings/red-watch stops above the
-  workspace and the single-pane workspace with no resizable panels), `LaneBar.tsx` (slim left bar
+  try, **Run log** with coder badges on chain notices, prominent warnings and the single-pane
+  workspace with no resizable panels), `LaneBar.tsx` (slim left bar
   with `Button` and `Tooltip` from `@repo-edu/ui`, coder status words and lane running-phase
   subtitles), `LaneColumn.tsx` (retaining only the shared `RoundPhaseStrip` with scrolling-row
   visibility tracking), `SlotPane.tsx` (pane header with status, optional `kept` or `resumed` mark,
@@ -121,6 +121,11 @@ Run `pnpm audit-round:ui` from either the Repo Edu or plan checkout.
   `MarkdownContent.tsx` and `StatusBadge.tsx` (including `red-watch` status styling, `statusLabel`,
   `WatchGradeBadge` and `watchGradeStyles`) render the single-phase viewer, live GFM Markdown
   (`react-markdown` + `remark-gfm`) and live tool toggles.
+
+`RunView.tsx` shows a red-watch stop above the workspace only for the round that graded red.
+The run badge and the full **Run log** stay available across rounds. A coder's stop lacks a
+round ID and a chained deferral's summary can name its parent round. For those notices the
+viewer uses the red grade in the shown run, matching the coder for a seed try.
 
 This package consumes only `@repo-edu/audit-round/viewer-protocol` and
 `@repo-edu/audit-round/viewer-host`. `tools/audit-round` must never import `tools/audit-round-ui`.

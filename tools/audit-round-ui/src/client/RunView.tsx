@@ -35,8 +35,11 @@ import {
   isSlotAutoFollow,
   isTerminalRunStatus,
   type RulingEntry,
+  type RunNoticeItem,
+  type RunViewState,
   resolveKeptAuditLinkedSlot,
   resolveLaneIdentityForRound,
+  resolveRoundWatchGrade,
   resolveRulingCoderLabel,
   resolveRulingReportLocator,
   resolveStopAfterControl,
@@ -45,13 +48,34 @@ import {
 import { KeptSlotPane, SlotPane } from "./SlotPane.js"
 import { StatusBadge, WatchGradeBadge } from "./StatusBadge.js"
 
-function isProminentNotice(text: string, level: string): boolean {
-  return (
+function noticeDisplay(
+  notice: RunNoticeItem,
+  state: RunViewState,
+  shownRoundId: string | null,
+) {
+  const { text, level, roundId, laneId } = notice
+  const watchStop = level === "warning" && text.includes("watch graded red")
+  const deferralStop =
+    level === "warning" && text.includes("ended with red watch")
+  if (watchStop || deferralStop) {
+    // A coder's stop has no round ID and a deferral summary can name its
+    // parent. A red watch ends the current run or just that coder's chain.
+    const round =
+      shownRoundId === null ? undefined : state.roundsById[shownRoundId]
+    const prominent =
+      watchStop && roundId !== null
+        ? roundId === shownRoundId
+        : round?.sourceRunId === state.runId &&
+          (!isChainLaneId(state, laneId) || laneId === round.laneId) &&
+          resolveRoundWatchGrade(state, round.roundId) === "red"
+    return { notice, isRedWatch: true, prominent }
+  }
+  const prominent =
     level === "warning" ||
     text.includes("Direct fix landed:") ||
     text.startsWith("Seed try of ") ||
     text.startsWith("Report: ")
-  )
+  return { notice, isRedWatch: false, prominent }
 }
 
 type RunViewProps = {
@@ -251,11 +275,15 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         ? Math.max(0, now - state.startedAt)
         : Math.max(0, (state.endedAt ?? state.startedAt) - state.startedAt)
 
-  const allRunNotices = state.runNotices
-  const prominentNotices = allRunNotices.filter((notice) =>
-    isProminentNotice(notice.text, notice.level),
+  const allRunNotices = state.runNotices.map((notice) =>
+    noticeDisplay(notice, state, shownRoundId),
   )
-  const routineNoticeCount = allRunNotices.length - prominentNotices.length
+  const hasRunLog = allRunNotices.some(
+    ({ isRedWatch, prominent }) => isRedWatch || !prominent,
+  )
+  const visibleNotices = showAllRunNotices
+    ? allRunNotices
+    : allRunNotices.filter(({ prominent }) => prominent)
 
   const resolveReportLink = (entry: RulingEntry, reportPath: string) =>
     resolveRulingReportLocator(state, entry, reportPath)
@@ -438,7 +466,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
                 {formatDurationMs(globalElapsedMs)}
               </span>
             )}
-            {routineNoticeCount > 0 && (
+            {hasRunLog && (
               <Button
                 type="button"
                 size="xs"
@@ -539,63 +567,57 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         />
       )}
 
-      {/* Run-level notices (warnings, red-watch stops, direct-fix notices, and Run log) */}
-      {((showAllRunNotices && allRunNotices.length > 0) ||
-        prominentNotices.length > 0) && (
+      {/* Prominent notices or the complete run log */}
+      {visibleNotices.length > 0 && (
         <section
           aria-label="Run notices"
           className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
         >
-          {(showAllRunNotices ? allRunNotices : prominentNotices).map(
-            (notice) => {
-              const isRedWatch =
-                notice.text.includes("watch graded red") ||
-                notice.text.includes("ended with red watch")
-              const coderLabel =
-                notice.laneId !== null && isChainLaneId(state, notice.laneId)
-                  ? resolveLaneIdentityForRound(
-                      state,
-                      notice.laneId,
-                      notice.roundId,
-                    ).label
-                  : null
-              return (
-                <div
-                  key={notice.id}
-                  data-red-watch-notice={isRedWatch ? "true" : undefined}
-                  className={cn(
-                    "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
-                    isRedWatch
-                      ? "border-destructive/45 bg-destructive/10 text-foreground"
-                      : notice.level === "warning" ||
-                          notice.text.includes("Direct fix landed:")
-                        ? "border-warning/40 bg-warning-muted/50 text-foreground"
-                        : "border-border bg-card text-foreground",
-                  )}
-                >
-                  {notice.level === "warning" ? (
-                    <AlertTriangle
-                      className={cn(
-                        "mt-0.5 size-3.5 shrink-0",
-                        isRedWatch ? "text-destructive" : "text-warning",
-                      )}
-                    />
-                  ) : (
-                    <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                  )}
-                  {coderLabel !== null && (
-                    <span
-                      data-notice-coder={notice.laneId ?? undefined}
-                      className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted-foreground"
-                    >
-                      {coderLabel}
-                    </span>
-                  )}
-                  <span className="whitespace-pre-wrap">{notice.text}</span>
-                </div>
-              )
-            },
-          )}
+          {visibleNotices.map(({ notice, isRedWatch }) => {
+            const coderLabel =
+              notice.laneId !== null && isChainLaneId(state, notice.laneId)
+                ? resolveLaneIdentityForRound(
+                    state,
+                    notice.laneId,
+                    notice.roundId,
+                  ).label
+                : null
+            return (
+              <div
+                key={notice.id}
+                data-red-watch-notice={isRedWatch ? "true" : undefined}
+                className={cn(
+                  "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
+                  isRedWatch
+                    ? "border-destructive/45 bg-destructive/10 text-foreground"
+                    : notice.level === "warning" ||
+                        notice.text.includes("Direct fix landed:")
+                      ? "border-warning/40 bg-warning-muted/50 text-foreground"
+                      : "border-border bg-card text-foreground",
+                )}
+              >
+                {notice.level === "warning" ? (
+                  <AlertTriangle
+                    className={cn(
+                      "mt-0.5 size-3.5 shrink-0",
+                      isRedWatch ? "text-destructive" : "text-warning",
+                    )}
+                  />
+                ) : (
+                  <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                )}
+                {coderLabel !== null && (
+                  <span
+                    data-notice-coder={notice.laneId ?? undefined}
+                    className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted-foreground"
+                  >
+                    {coderLabel}
+                  </span>
+                )}
+                <span className="whitespace-pre-wrap">{notice.text}</span>
+              </div>
+            )
+          })}
         </section>
       )}
 
