@@ -86,6 +86,12 @@ check named records or code; if none are named, flag the conjecture and strip it
 before grading. When a correction removes or contradicts evidence in the plan or
 code, verify the finding answers that evidence.
 
+Before checking ratings, apply the trigger check in
+[What a round raises](../../../references/round-protocol.md#what-a-round-raises).
+Independently verify each runtime path against the sources, including how
+any state the auditor supplied can arise. Use `Drop` if nothing stands and
+`Revise` if what remains changes what should land.
+
 ### 3. Fix follows
 
 Verify the correction fits the defect:

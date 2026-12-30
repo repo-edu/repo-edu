@@ -16,29 +16,39 @@ One reading by one assistant can be wrong in a confident voice. The round theref
 work so no phase checks itself:
 
 1. **Audit.** Each due listed auditor reads the bounded target side by side (or one auditor runs on
-   a single-lane re-read, `--fast` or `--auditor`) and returns any findings. The
-   runner writes each audit report. When every audit report is empty, the runner records a clean
+   a single-lane re-read, `--fast` or `--auditor`) and returns any findings. Before reporting a
+   runtime fault, the auditor traces a path from an operation or input to the wrong result.
+   The code or proposed design can show this path before anyone encounters the fault.
+   The runner writes each audit report. When every audit report is empty, the runner records a clean
    result and skips the remaining phases.
+
 2. **Vet.** For each non-empty audit report, the runner
    [selects the panel](/repo-edu/tooling/runner-round/#phases-of-a-round) from the configured
    vetters. Each selected vetter checks the report's findings independently in a fresh session for
-   authority, evidence and fit.
-   A reach, rarity or harm value that a vetter
-   reads differently is an `Accept` with a note, and the audit report's value stands. It is a
+   authority, evidence and fit. Before checking ratings, each vetter traces the failure in the
+   sources, including how the starting state can arise. If nothing stands, the verdict is
+   `Drop`. If the remaining evidence changes what should land, it is `Revise`.
+
+   A reach, rarity or harm value that a vetter reads differently is an `Accept` with a note,
+   and the audit report's value stands. It is a
    `Drop` only when it puts the finding in a cell that a round does not raise, and a `Revise` only
    when its rarity changes the correction. A dispute on such a `Drop` or `Revise` reaches the ruler
    or you like any other. An empty audit report skips this phase.
+
 3. **Rebuttal.** For each report with any non-accept verdict, a new session answers only revisions,
    drops and ruling items for that audit report, on the same model and effort as the audit. One
    rebuttal answers every vetter of that report. When every vetter accepts every finding, this
    phase is skipped.
+
 4. **Ruler.** When a report's rebuttal contests a vetter's verdict, or two vetters give different
    verdicts, on a finding whose highest grade from the audit report or any vetter is C or D, a new
    session names the winner of each such dispute after opening every source it cites. Without such
    a dispute, this phase is skipped.
+
 5. **Merge.** When two or more audit reports hold findings, one fresh read-only session joins
    findings with the same cause into one numbered list, dropping nothing and naming no user
    questions. When only one report holds findings, this phase is skipped.
+
 6. **Fix.** Before the fixer starts, the runner asks you once for every winner and choice the
    reviews leave to you. When the rebuttal contests a vetter's verdict, or two vetters give
    different verdicts, on a finding whose highest grade is A or B, you name whether the audit

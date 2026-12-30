@@ -45,16 +45,20 @@ or slot whose filtered panel would be empty.
 1. **Parallel audits.** Every auditor in `fileAudit.auditors` reads the file whole side by side
    under `.agents/skills/audit/references/file-audit.md`, follows calls and state into other files
    as far as a fault leads and reports only tier A or B faults with numbered steps and a concrete
-   wrong result. Before reporting a fault, it reads shipped plans in `../plan/archive/` behind the
-   code so settled designs are not reported. It states once per finding whether fixing it needs a
-   plan (changing state ownership, what other files call, pass or read, or a listed file). An empty
-   report ends only that auditor's pipeline; the round ends sound without a fix only when every
+   wrong result. The steps show how the program reaches the state that causes the fault.
+   If no path supports it, the auditor lists the issue as `not raised` in the report's opening.
+   The auditor also reads the shipped plans behind the code in `../plan/archive/` so settled
+   designs are not reported. It states once per finding whether fixing it needs a plan
+   (changing state ownership, what other files call, pass or read, or a listed file). An empty
+   report ends that auditor's review. The round ends sound without a fix only when every
    auditor reports zero findings.
 2. **Per-report vet and rebuttal.** Each non-empty report runs its own vet panel (filtered against
    that report's auditor under `implementationSelfVetExclusions`) and optional rebuttal side by
-   side. The vetter checks each finding, its tier, its correction (or its three
-   seed fields: name, scope and files) and drops repeats of known seeds without re-asking whether a
-   plan is needed.
+   side. Before checking ratings, each vetter independently checks how the numbered steps can
+   happen, including how the starting state can arise. The vetter drops a finding if nothing
+   stands and revises it if the remaining evidence changes what should land. The vetter checks
+   the tier and either the correction or the seed's name, scope and files. Vetters drop repeats
+   of known seeds and keep the auditor's decision on whether a plan is needed.
 3. **Merge and one ruling wait.** When two or more reports hold findings, one fresh read-only
    `merge` session on `fileAudit.merger` joins findings naming the same cause in code into one
    numbered list without dropping any finding or deciding any contest. The runner derives every

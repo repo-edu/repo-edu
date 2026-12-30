@@ -85,8 +85,9 @@ These fault kinds are an open aid, not a closed list and not a bar:
    **Finding explanations** in `round-protocol.md`.
 3. Drop a finding in three cases:
    1. Its trace ships the same behaviour.
-   2. Its cell in **What a round raises** in `round-protocol.md` says "not
-      raised". State reach, rarity and harm with the protocol's words.
+   2. [What a round raises](../../../references/round-protocol.md#what-a-round-raises)
+      excludes it. Use `not raised` for an unsupported trigger too.
+      Use the protocol's terms for any ratings.
    3. Its outcome is accepted by a governing boundary in `../plan/BOUNDARIES.md`.
       Code that crosses a current boundary is a finding when raised, and no
       correction may cross a boundary.

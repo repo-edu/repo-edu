@@ -181,6 +181,8 @@ change), `rare` (1), `very-rare` (2) and `extremely-rare` (3 or more).
 
 1. Each counted condition can arise while every part honours its contract (such
    as unusual timing, an unusual user action, resource exhaustion or an outage).
+   Count an unusual user action only after showing how it fits the task under
+   [What a round raises](#what-a-round-raises).
 2. Independent conditions neither follow from each other nor share a cause; one
    cause counts as one.
 3. A platform breaking its own contract (such as an OS or filesystem guarantee
@@ -242,6 +244,37 @@ alone directly selects an option under case 2 of [Real choices](#real-choices).
 
 ## What a round raises
 
+In every audit, establish the trigger before rating or reporting a runtime
+claim. Calling a condition rare cannot explain how it arises. Start with an
+operation or input the program must handle or reject, however unusual. In the
+trigger explanation, trace at least one path through the code or proposed
+design to the wrong outcome. Show how all necessary conditions can arise on
+the same path. No prior incident or intent to cause trouble is needed.
+
+1. For a failure or interruption, name the operation that can fail or the
+   point where work can stop. Trace recovery back to that event.
+2. For timing claims, show how the operations can occur in the claimed order.
+3. A test can show the path through a real entry point or inject an error the
+   operation can return. Account independently for any state it sets directly.
+4. For an outside change to internal state, name who or what makes it.
+   The ability to run a command by hand is insufficient. Repeating an earlier
+   finding's assumption in a plan, reference, comment or test adds no evidence.
+   Give one independent basis for that specific change.
+   1. Show the step in a supported task.
+   2. Show actual use within scope.
+   3. Cite a duty to handle it, such as a user decision or interface contract.
+      A broad promise to preserve work cannot establish a duty to handle a
+      reset of a private build branch.
+5. A trigger named by a plan stays in scope under
+   [Trace discipline](../../../plan/.agents/references/planning-rules.md#severity-grading).
+   Check the implementation against that requirement. Further protection
+   still needs independent grounds for the outside action.
+
+Discard each unsupported path. If none remains, omit the runtime claim.
+Apply the boundaries and rate what stands. Limit the correction to that
+evidence. Judge other costs on their own evidence under their own rules. Case:
+`finding-reachability` in `../plan/CASES.md`.
+
 The rarer a harm is, the worse it must be before a round raises it:
 
 | Rarity | `low` harm | `medium` harm | `high` harm |
@@ -302,8 +335,10 @@ Every premise is one of three kinds: a text claim (backed by a quote and
 location), a recorded-behaviour claim about rounds, models or people (backed by
 named records or code read by hand) or a design judgement (stated as a choice
 with its reason, going to the user if real under [Real choices](#real-choices)).
-An unnamed behaviour claim is a conjecture regardless of wording; strip it and
+An unnamed behaviour claim is a conjecture regardless of wording. Strip it and
 grade only what evidence still carries, because conjectures bypass quote checks.
+A hypothetical action must pass the trigger check in
+[What a round raises](#what-a-round-raises) even when nobody claims it happened.
 When a correction removes or contradicts evidence the artifact already holds,
 state what that evidence says and why the correction wins. Case:
 `premise-kinds` in `../plan/CASES.md`.
