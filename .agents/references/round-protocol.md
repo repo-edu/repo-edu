@@ -265,8 +265,8 @@ the same path. No prior incident or intent to cause trouble is needed.
    3. Cite a duty to handle it, such as a user decision or interface contract.
       A broad promise to preserve work cannot establish a duty to handle a
       reset of a private build branch.
-5. A trigger named by a plan stays in scope under
-   [Trace discipline](../../../plan/.agents/references/planning-rules.md#severity-grading).
+5. A trigger named by a plan stays in scope. See **Trace discipline** under
+   **Severity grading** in `../plan/.agents/references/planning-rules.md`.
    Check the implementation against that requirement. Further protection
    still needs independent grounds for the outside action.
 
