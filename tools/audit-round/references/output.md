@@ -326,45 +326,69 @@ levels:
    `stop-requested` carries no round; the runner emits it once, beside an ordinary `notice`, when
    an attached `run`, `round` or `round-commits` run accepts `{"type":"stop-after-round"}` (later
    requests are ignored, and earlier-run replay skips it because it names no round).
-2. `lane`: event identities for parallel branches displayed in the lane bar (`lane-updated`): coder
-   worktree chains (`chain-1` .. `chain-n`) in a seed try, parallel auditors (`auditor-1` ..
-   `auditor-n`) in a multi-auditor round or `"default"` on single-lane commands. Every
-   `lane-updated` event carries a required `roundId`: the round's ID on auditor lane updates and
-   single-auditor file-audit `default` lane updates (whose opening update emits after
-   `round-started`), or `null` on run-wide `default` and seed-try `chain-<i>` updates. Auditor and
-   chain lanes carry role-only labels (`Auditor <n>` and `Coder <n>`) while assistant, model and
-   effort travel in their own fields (`emitSeedTryLanes` compares every sent field before skipping a
-   duplicate update); the `default` lane keeps the run target or audited file path. Seed-try
-   `chain-<i>` lanes send `building` while the build runs (`completeBuild` sets a resumed unfinished
-   build to `in-progress` before its implementer starts, preserving its session and elapsed time
-   while keeping an already landed build or still-waiting ruling unchanged) and `auditing` while the
-   built chain's rounds run, while auditor lanes and the `default` lane keep `in-progress`.
-   `RoundOutput` owns emitting `auditor-1` .. `auditor-n` lane updates on open, as each auditor
-   lane's review finishes and on `finish` for any unsettled lane whenever a multi-auditor round runs
-   (plan, commit, file and seed-try chain targets). When the round runs with `laneId: null`, it
-   routes `audit <n>`, `vet <n> <tag>`, `rebut <n>` and `rule <n>` to `auditor-<n>` while converging
-   `merge`, `fix`, `watch` and ruling events emit on `laneId: null`. A multi-auditor round opened
-   inside a named lane (such as a seed-try `chain-<i>`) keeps every slot, `report` and chain ruling
-   event on that lane while still emitting per-round `auditor-1` .. `auditor-n` `lane-updated`
-   events carrying the chain round's `roundId`, leaving only `try-report` on `laneId: null`. A
-   seed-try chain paused on `red-watch` emits `red-watch` on its `chain-<i>` lane and on the run
-   (when no failure occurred). The chain notice names the seed, coder number, watch path and build
-   command. The stopped-try summary gives the watch path and the paused chain's `keep` command.
+
+2. `lane` identifies a branch. The viewer shows parallel coders (`chain-<i>`) side by side in
+   the first column and parallel auditors (`auditor-<n>`) side by side in the second. Shared
+   work follows below the branches. Single-lane commands use `default`.
+   Every `lane-updated` event carries `roundId`. Auditor updates use the round's ID. So do
+   `default` updates for a file audit with one auditor, starting after `round-started`.
+   Run-wide `default` and `chain-<i>` updates use `null`. In a seed batch each coder update
+   belongs to the seed named by the latest run-wide `section` notice.
+
+   The labels `Auditor <n>` and `Coder <n>` name the role in the viewer's tooltips. Assistant,
+   model and effort have their own fields. The `default` label gives the run target or audited
+   file path. `emitSeedTryLanes` compares every field before skipping a duplicate update.
+   A coder's lane sends `building` during the build and `auditing` during the chain's rounds.
+   Before resuming an unfinished build, `completeBuild` sets it to `in-progress` and keeps its
+   session and elapsed time. It leaves landed builds and waiting rulings alone. Auditor lanes
+   and `default` use `in-progress` for running work.
+
+   `RoundOutput` updates auditor lanes when a parallel round opens, when each review ends and
+   on `finish` for any unsettled lanes. This applies to plan, commit, file and seed-try chain
+   rounds. With `laneId: null` it routes `audit <n>`, `vet <n> <tag>`, `rebut <n>` and `rule <n>`
+   to `auditor-<n>`. Shared `merge`, `fix`, `watch` and ruling events keep `laneId: null`.
+   Inside a seed try, each slot, `report` and ruling stays on its coder's `chain-<i>` lane.
+   Auditor updates still carry the chain round's `roundId`. Only the shared `try-report` runs
+   with `laneId: null`.
+
+   A red watch pauses the chain and sets its lane status to `red-watch`. The run takes that
+   status unless a failure, ruling wait or interruption takes precedence. The chain notice
+   names the seed, coder number, watch path and build command. The stopped-try summary gives
+   the watch path and the paused chain's `keep` command.
    The closing notice gives the build command. Plan rounds and chained deferral rounds stopping
    on a red watch also emit `red-watch` on `default` and `run-finished` with exit code `0`.
-3. `round`: one opened `RoundOutput` (`round-started`) carrying its title, short strip `label`
-   (`widen R<n>` or `detail R<n>` counting from the latest settle or reopen marker for planning
-   rounds, `S<scope> defer` or `defer` for chained deferral planning rounds, `S<n>` for
-   implementation steps, `S<scope> R<n>` for scoped implementation audits, `R<n>` for
-   commit-series and single-file audit rounds, `file <k> R<n>` for `file-audit run next`, `file <k>`
-   for selector-driven splits, `design` or `pick` for standalone single-phase splits, `init` for
-   plan init calls, `close` for closes or the run's `span` label), target, span label,
-   log/transcript paths, planned phase selections and `stopAfter` (defaulting to `false`, and
-   `true` on every round that `run`, `round` and `round-commits` open, including chained deferral
-   planning rounds and `--auditor` rounds, while `implement`, `init`, `close`, `split`, file audits
-   and seed tries send `false`). In
-   `file-audit build next` the build, chain round and report labels start with `seed <k>`,
-   the seed's position in the batch. The section notice pairs that number with the full seed name.
+
+3. `round` is one opened `RoundOutput`. Its `round-started` event carries the title, stage
+   `label`, target, `spanLabel`, log and transcript paths, planned phase selections and
+   `stopAfter`. The runner supplies the stage label shown in the first column. The full title
+   stays in the tooltip.
+
+   | Work | Stage label |
+   | --- | --- |
+   | Plan init | `init` |
+   | Planning round | `Widen <n>` or `Detail <n>`, counting from the latest settle or reopen marker |
+   | Implementation step | `Step <n>` |
+   | Implementation audit | `Audit S<scope>` for round 1 of that scope, then `Audit S<scope> ·<n>` |
+   | Chained planning round for deferrals | `Defer S<scope>` with a step scope, otherwise `Defer` |
+   | Commit series, file audit or seed-try chain round | `Round <n>` |
+   | Seed build or try report | `Build` or `Report` |
+   | Close | `Close` |
+   | Split | `file <k>` for a selector, `design` or `pick` for a single entry, otherwise `split` |
+
+   Without an explicit label, `RoundOutput` uses the run's `span` or, if absent, `round`.
+   The viewer orders parallel coders' rows by the number in `Round <n>`. The counter in
+   `roundId` counts the whole run.
+
+   Batch headings travel separately as `notice` events with level `section` and `null` for
+   `laneId`, `roundId` and `slotKey`. `file-audit run next` sends `File <k>` before each file.
+   `file-audit build next` sends `Seed <k> of <total>: <name>` before each seed. The viewer
+   groups the following stages under that heading. A round's own `section` notice carries
+   its `roundId` and starts no batch group.
+
+   `stopAfter` defaults to `false`. Every round opened by `run`, `round` or `round-commits`
+   sends `true`, including chained deferral rounds and `--auditor` rounds. Standalone
+   `implement`, `init`, `close` and `split` calls, file audits and seed tries send `false`.
+
 4. `slot`: individual phase invocations, kept audits and runner steps (`slot-kept`, `slot-started`,
    `session`, `model`, `context`, `tokens`, `compaction`, `text`, `tool`, `diagnostic`,
    `slot-finished`, `slot-outcome`).
