@@ -541,6 +541,25 @@ test("early keep includes a fix saved by the round before a failed Git read left
   )
 })
 
+test("keep reports the archive and warns about the checkout when a Git read throws during the pick", async (t) => {
+  const f = await keepFixture(t)
+  const outcome = await keepSeedTry(
+    { context: f, seedName, coder: "1" },
+    {
+      cherryPick: async () => {
+        throw new Error("Could not start git rev-parse HEAD")
+      },
+    },
+  )
+
+  assert.equal(outcome.status, "failed")
+  assert.equal(outcome.archive, await git(f.triesRoot, ["rev-parse", "main"]))
+  assert.match(outcome.gitMessage, /checkout may have changed/)
+  assert.match(outcome.gitMessage, /Could not start git rev-parse HEAD/)
+  assert.doesNotMatch(outcome.gitMessage, /nothing landed/i)
+  assert.deepEqual(await readSeedTryRecord(f.firstFolder), f.record)
+})
+
 test("keepSeedTry rolls back completely when commits conflict after HEAD moved on", async (t) => {
   const f = await keepFixture(t)
   // Advance main HEAD on fileB so commit 1 (fileA) applies cleanly and commit 2 (fileB) conflicts!

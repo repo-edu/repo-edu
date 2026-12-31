@@ -25,6 +25,7 @@ import {
 
 const positiveIntegerPattern = /^[1-9]\d*$/
 const partialTagPattern = /^([aog])([btu])?([lmhx])?$/
+const checkoutWarning = "The Repo Edu checkout may have changed."
 
 export type KeptCommit = {
   readonly sha: string
@@ -209,7 +210,7 @@ export async function cherryPickChainCommits(
             .join("\n")
           return {
             ok: false,
-            gitMessage: `The Repo Edu checkout may have changed.\n${gitMessage}\ngit cherry-pick --abort failed: ${abortDetail}`,
+            gitMessage: `${checkoutWarning}\n${gitMessage}\ngit cherry-pick --abort failed: ${abortDetail}`,
           }
         }
       } else if (hasSequencer) {
@@ -340,11 +341,20 @@ export async function keepSeedTry(
       { cause: error },
     )
   }
-  const applied = await cherryPick(
-    input.context.repoEduRoot,
-    sourceCommits,
-    input.env,
-  )
+  let applied: CherryPickResult
+  try {
+    applied = await cherryPick(
+      input.context.repoEduRoot,
+      sourceCommits,
+      input.env,
+    )
+  } catch (error) {
+    // A Git read can fail before the pick or while checking whether to undo it.
+    applied = {
+      ok: false,
+      gitMessage: `${checkoutWarning}\n${errorMessage(error)}`,
+    }
+  }
   if (!applied.ok) {
     return {
       status: "failed",
