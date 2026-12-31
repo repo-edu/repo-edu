@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { test } from "node:test"
+import { type TestContext, test } from "node:test"
 import type {
   SlotClock,
   ViewerEvent,
@@ -608,7 +608,7 @@ test("switches across parallel reviews in one click and keeps one pane with live
   )
 })
 
-test("sizes the phase column for horizontal panels and pins labels only beyond 400 px", async (t) => {
+async function mountPanels(t: TestContext) {
   const { container, latestSource, window } = await mountViewer(
     t,
     "/runs/panels",
@@ -619,19 +619,9 @@ test("sizes the phase column for horizontal panels and pins labels only beyond 4
   let seq = 0
   const emit = (event: ViewerEvent) =>
     stream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
-  const cases = [
-    [1, 2, 196],
-    [2, 1, 196],
-    [2, 2, 252],
-    [2, 3, 336],
-    [3, 2, 346],
-    [4, 1, 320],
-    [4, 2, 440],
-    [3, 3, 472],
-  ]
   const start = (
     roundId: string,
-    phase: "audit" | "vet" | "plan-design",
+    phase: "audit" | "vet" | "rebut" | "plan-design",
     auditor: number | null,
     slotKey: string,
     tag: string,
@@ -652,6 +642,21 @@ test("sizes the phase column for horizontal panels and pins labels only beyond 4
       clock: clock(0),
     })
   }
+  return { container, window, start, stream, runId, timestamp }
+}
+
+test("sizes the phase column for horizontal panels and pins labels only beyond 400 px", async (t) => {
+  const { container, window, start } = await mountPanels(t)
+  const cases = [
+    [1, 2, 196],
+    [2, 1, 196],
+    [2, 2, 252],
+    [2, 3, 336],
+    [3, 2, 346],
+    [4, 1, 320],
+    [4, 2, 440],
+    [3, 3, 472],
+  ]
   await React.act(async () => {
     for (const [tracks, vetters] of cases) {
       const roundId = `r${tracks}-${vetters}`
@@ -697,6 +702,10 @@ test("sizes the phase column for horizontal panels and pins labels only beyond 4
       phases.querySelectorAll("[data-row-label].sticky").length,
       required > 400 ? 2 : 0,
     )
+    assert.equal(
+      phases.classList.contains("sm:scrollbar-none"),
+      required <= 400,
+    )
     if (required > 400) {
       assert.match(
         phases.getAttribute("style") ?? "",
@@ -712,6 +721,53 @@ test("sizes the phase column for horizontal panels and pins labels only beyond 4
     [...init.querySelectorAll("button")].map((node) => node.textContent),
     ["#1 atx", "#2 otx", "#3 gbx"],
   )
+})
+
+test("reveals the followed vetter when its row widens and leaves hand scrolling alone when a row appears", async (t) => {
+  const { container, window, start, stream, runId, timestamp } =
+    await mountPanels(t)
+  const startPanel = (auditor: number) => {
+    for (const tag of ["otx", "gbx", "abx"]) {
+      start("r1", "vet", auditor, `vet ${auditor} ${tag}`, tag)
+    }
+  }
+  await React.act(async () => {
+    for (const i of [1, 2, 3]) start("r1", "audit", i, `audit ${i}`, "atx")
+    startPanel(1)
+    startPanel(3)
+    stream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, {
+      run: {
+        runId,
+        command: "pnpm audit-round round demo",
+        commandKind: "round",
+        target: "demo",
+        title: "Planning round of demo",
+        status: "running",
+        startedAt: timestamp,
+        endedAt: null,
+        waitingRulings: [],
+      } satisfies ViewerRunEntry,
+    })
+  })
+  const selected = container.querySelector('[data-phase-pill="r1::vet 3 abx"]')
+  const row = selected?.closest("[data-nav-row]")
+  const graph = row?.parentElement
+  assert.ok(selected && row && graph instanceof window.HTMLElement)
+  assert.equal(selected.getAttribute("aria-pressed"), "true")
+  assert.equal(graph.style.minWidth, "400px")
+  const scroll = t.mock.method(selected, "scrollIntoView")
+
+  await React.act(async () => startPanel(2))
+  assert.equal(graph.style.minWidth, "472px")
+  row.dispatchEvent(new window.Event("resize"))
+  assert.equal(scroll.mock.callCount(), 1)
+
+  // Only the graph grows taller. Keep the user's horizontal scroll position.
+  scroll.mock.resetCalls()
+  await React.act(async () => start("r1", "rebut", 1, "rebut 1", "atx"))
+  assert.ok(graph.querySelector('[data-row-label="Rebut"]'))
+  graph.dispatchEvent(new window.Event("resize"))
+  assert.equal(scroll.mock.callCount(), 0)
 })
 
 test("keeps a restarted seed and a later seed separate across four scrolling coder tracks", async (t) => {

@@ -2,7 +2,7 @@ import { cn } from "@repo-edu/ui"
 import { RotateCcw } from "@repo-edu/ui/components/icons"
 import { type Dispatch, Fragment } from "react"
 import type { NavStageColumn } from "./navigation.js"
-import { GraphRows } from "./PhaseGraphColumn.js"
+import { GraphRows, navColumnClass } from "./PhaseGraphColumn.js"
 import type { RunViewAction } from "./run-reducer.js"
 
 export function StageColumn({
@@ -20,7 +20,8 @@ export function StageColumn({
       aria-label="Stages"
       data-nav-column="stages"
       className={cn(
-        "w-full max-h-44 min-h-0 shrink-0 overflow-y-auto bg-muted/30 py-2 sm:max-h-none",
+        navColumnClass,
+        "bg-muted/30",
         grid ? "sm:w-[196px]" : "sm:w-[96px]",
         coderCount > 3 && "overflow-x-auto",
       )}

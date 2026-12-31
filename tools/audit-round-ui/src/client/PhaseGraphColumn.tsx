@@ -19,6 +19,10 @@ import {
 } from "./navigation.js"
 import type { RunViewAction } from "./run-reducer.js"
 
+// Stacked columns leave at least half the workspace for the reading pane.
+export const navColumnClass =
+  "w-full min-h-0 max-h-[min(25%,--spacing(44))] overflow-y-auto py-2 sm:max-h-none sm:shrink-0"
+
 function chipTone(state: NavItemUrgency, grade: ViewerWatchGrade | null) {
   switch (state) {
     case "awaiting-ruling":
@@ -39,13 +43,15 @@ function chipTone(state: NavItemUrgency, grade: ViewerWatchGrade | null) {
 }
 
 function revealSelection(button: HTMLButtonElement | null) {
-  const column = button?.closest("[data-nav-column]")
-  if (!column || !button) return
+  const row = button?.closest("[data-nav-row]")
+  const column = row?.closest("[data-nav-column]")
+  if (!button || !row || !column) return
   const observer = new ResizeObserver(() => {
     button.scrollIntoView({ block: "nearest", inline: "nearest" })
   })
   observer.observe(column)
-  observer.observe(button)
+  // The row widens with the graph. Appending other rows leaves hand scrolling alone.
+  observer.observe(row)
   return () => observer.disconnect()
 }
 
@@ -216,7 +222,7 @@ export function GraphRows({
     const columns = cells.length === 1 ? "minmax(0,1fr)" : tracks
     const stems = cells.some((cell) => cell.stem)
     return (
-      <div key={key} className="flex items-stretch">
+      <div key={key} data-nav-row="true" className="flex items-stretch">
         {labelled && (
           <span
             data-row-label={label}
@@ -307,8 +313,9 @@ export function PhaseGraphColumn({
       aria-label="Phases"
       data-nav-column="phases"
       className={cn(
-        "w-full max-h-44 min-h-0 shrink-0 overflow-y-auto bg-card py-2 sm:max-h-none sm:w-(--phase-width)",
-        graph.scroll && "overflow-x-auto",
+        navColumnClass,
+        "bg-card sm:w-(--phase-width)",
+        graph.scroll ? "overflow-x-auto" : "sm:scrollbar-none",
       )}
       style={
         {

@@ -191,7 +191,7 @@ export type Run = {
   /** The run's kind, as the terminal names it when it ends. */
   readonly name: string
   readonly title: string
-  /** Short label for the viewer's round strip (`span` or `"round"` unless named). */
+  /** Stage label for the viewer's first column. Defaults to `span`, then `"round"`. */
   readonly label?: string
   readonly openingNote?: string
   /** The plan stem or commit label the run serves; a ruling wait answers to it. */
