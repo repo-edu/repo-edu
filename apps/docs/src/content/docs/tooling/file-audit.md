@@ -299,27 +299,22 @@ includes every archived build, even the ones you leave out of Repo Edu.
 
 ### If archiving or removal stops
 
-1. **Build branch missing a commit.** A branch that moved between rounds can lack an earlier
-   fix. A stopped build or audit can also leave a commit in its working folder before the
-   runner saves the ID. Preserve any newer work while restoring the reported commit to the
-   named branch in `repo-edu-tries`. If the working folder left that branch, switch it back.
-   Repeat the command that stopped.
-2. **Archive status unknown.** Restore access to `repo-edu-tries` and its `main` branch.
+1. **Archive status unknown.** Restore access to `repo-edu-tries` and its `main` branch.
    Repeat the command on the `Rerun:` line. Switching from `keep` to `build` could start
    a new try and replace the one you meant to keep.
-3. **Report saved, archive missing.** Run `pnpm audit-round file-audit build <seed>` by
+2. **Report saved, archive missing.** Run `pnpm audit-round file-audit build <seed>` by
    name, even if a batch stopped. It finishes the archive and returns. A `keep` can also
    finish that archive before applying your choice.
-4. **Kept IDs saved.** Repeat the same `keep` after fixing the reported problem. It finishes
+3. **Kept IDs saved.** Repeat the same `keep` after fixing the reported problem. It finishes
    archiving or removal without applying the commits again. A new try also finishes this work
    before reusing the folders. A branch that moved after archiving stays local. Preserve its
    newer work before restoring the branch to the archived ID.
-5. **Commits landed but their IDs were not saved.** Use the listed IDs to find the picked
+4. **Commits landed but their IDs were not saved.** Use the listed IDs to find the picked
    commits in Repo Edu. If Git could not read them or the count was wrong, inspect the range
    the runner gives. Remove only the picked commits. Leave all other work in place. Repeat
    the same `keep` once the record can be saved. For a stopped try, do this before running
    `build` or it will continue the try.
-6. **Try name already on `main`.** Bring `plan-evidence` up to date before starting a new try.
+5. **Try name already on `main`.** Bring `plan-evidence` up to date before starting a new try.
    An older checkout can give a new try a number already in the archive.
 
 ### Trying several seeds
@@ -366,9 +361,10 @@ tag (`gbx`, `abx` or a partial tag), configured model, resolved release, full co
   that failed, that waits for a ruling or that paused on a red watch. It lands the build and the
   fixes it has. No audit has read its last fix, and no try report compares the builds. A red
   watch asks you to stop adding rounds, so keeping never requires more of them.
-- The runner fetches the chosen build and every recorded fix together from `repo-edu-tries`.
-  It uses each commit's full ID, so a clone with just `main` works. An early keep includes
-  fixes already saved by an audit round even if the try stopped before updating `try.json`.
+- An early keep includes fixes saved by an audit round even if the try stopped before
+  updating `try.json`. The runner fetches the last fix by its full ID from `repo-edu-tries`.
+  This brings the build and all earlier fixes with it, even from a clone with only `main`.
+  With no fixes, the runner fetches the build by its full ID.
   If the runner cannot read or fetch the commits, nothing lands in Repo Edu.
   The runner applies the build and its fixes in order with `git cherry-pick`, keeping their
   exact messages. No build branch enters Repo Edu.

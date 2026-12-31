@@ -466,81 +466,6 @@ test("keep leaves Repo Edu untouched when the archive checkout or an unarchived 
   assert.deepEqual(await readSeedTryRecord(f.firstFolder), f.record)
 })
 
-test("keep refuses to archive a sibling branch that lacks its recorded fix", async (t) => {
-  const f = await keepFixture(t)
-  const main = await git(f.triesRoot, ["rev-parse", "main"])
-  const branch = `${seedName}/try-1/build-1`
-  // The working folder has the recorded fix, but its original branch does not.
-  await git(f.copy1Path, ["switch", "--detach"])
-  await git(f.triesRoot, ["branch", "-f", branch, f.build1Sha])
-  const keep = () => keepSeedTry({ context: f, seedName, coder: "claude" })
-  await assert.rejects(keep(), (error: Error) => {
-    assert.match(error.message, /Build 1:/)
-    assert.ok(error.message.includes(branch))
-    assert.ok(error.message.includes(f.fix1Sha))
-    assert.match(
-      error.message,
-      /Rerun: pnpm audit-round file-audit keep create-result 2/,
-    )
-    return true
-  })
-  assert.equal(await git(f.triesRoot, ["rev-parse", "main"]), main)
-  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
-  assert.equal(await git(f.copy1Path, ["rev-parse", "HEAD"]), f.fix1Sha)
-  assert.deepEqual(await readSeedTryRecord(f.firstFolder), f.record)
-
-  await git(f.triesRoot, ["branch", "-f", branch, f.fix1Sha])
-  await git(f.copy1Path, ["switch", branch])
-  assert.equal((await keep()).status, "kept")
-  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2"]), f.fix1Sha)
-})
-
-test("keep requires both recorded fixes when the branch moved between rounds", async (t) => {
-  const f = await keepFixture(t)
-  const main = await git(f.triesRoot, ["rev-parse", "main"])
-  const [first, second] = f.record.chains
-  const keep = () => keepSeedTry({ context: f, seedName, coder: "1" })
-
-  // The second fix starts from the build again and changes a different file.
-  await git(f.copy1Path, ["reset", "--hard", f.build1Sha])
-  await writeFile(join(f.copy1Path, fileUnrelated), "export const u = 2\n")
-  await git(f.copy1Path, ["commit", "-am", "Independent second fix"])
-  const later = await git(f.copy1Path, ["rev-parse", "HEAD"])
-  await writeSeedTryRecord(f.firstFolder, {
-    ...f.record,
-    chains: [
-      { ...first, series: { ...first.series, commits: [f.fix1Sha, later] } },
-      second,
-    ],
-  })
-
-  await assert.rejects(keep(), (error: Error) => {
-    assert.ok(error.message.includes(f.fix1Sha), error.message)
-    assert.doesNotMatch(error.message, /Push main/)
-    return true
-  })
-  assert.equal(await git(f.triesRoot, ["rev-parse", "main"]), main)
-  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), f.startCommit)
-
-  await git(f.copy1Path, ["merge", "--no-edit", f.fix1Sha])
-  assert.equal((await keep()).status, "kept")
-  assert.equal(
-    await git(f.repoEduRoot, [
-      "log",
-      "--reverse",
-      "--format=%s",
-      `${f.startCommit}..HEAD`,
-    ]),
-    [
-      f.build1Message.split("\n")[0],
-      f.fix1Message.split("\n")[0],
-      "Independent second fix",
-    ].join("\n"),
-  )
-  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2^1"]), later)
-  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2^2"]), f.fix1Sha)
-})
-
 test("early keep includes a fix saved by the round before a failed Git read left try.json behind", async (t) => {
   const f = await keepFixture(t)
   const [first, second] = f.record.chains
@@ -556,11 +481,8 @@ test("early keep includes a fix saved by the round before a failed Git read left
   ])
   const clean = await git(f.copy1Path, ["rev-parse", "HEAD"])
   await writeFile(join(f.copy1Path, fileB), "export const b = 2\n")
-  await git(f.copy1Path, [
-    "commit",
-    "-am",
-    `${audit} growth-none b1 fix(pkg-application): second fix`,
-  ])
+  const secondFix = `${audit} growth-none b1 fix(pkg-application): second fix`
+  await git(f.copy1Path, ["commit", "-am", secondFix])
   const latest = await git(f.copy1Path, ["rev-parse", "HEAD"])
   for (const [index, sha] of [f.fix1Sha, clean, latest].entries()) {
     writeRoundData(data, {
@@ -602,60 +524,21 @@ test("early keep includes a fix saved by the round before a failed Git read left
       `${f.startCommit}..HEAD`,
     ])
   ).split("\n")
-  assert.equal(landed.length, 3)
+  assert.deepEqual(
+    kept.commits.map(({ subject }) => subject),
+    [f.build1Message.split("\n")[0], f.fix1Message.split("\n")[0], secondFix],
+  )
   const stored = await readSeedTryRecord(f.firstFolder)
   assert.deepEqual(stored?.chains[0].series.commits, [f.fix1Sha, latest])
   assert.deepEqual(stored?.chains[0].keptCommits, landed)
-  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2^"]), clean)
-})
-
-test("early keep waits for a detached audit fix that the stopped chain did not record", async (t) => {
-  const f = await keepFixture(t)
-  const main = await git(f.triesRoot, ["rev-parse", "main"])
-  const [first, second] = f.record.chains
-  const keep = () => keepSeedTry({ context: f, seedName, coder: "2" })
-  await git(f.copy1Path, ["switch", "--detach"])
-  await writeFile(join(f.copy1Path, fileB), "export const b = 2\n")
-  await git(f.copy1Path, ["commit", "-am", "Audit fix before a failed read"])
-  const detached = await git(f.copy1Path, ["rev-parse", "HEAD"])
-  await writeSeedTryRecord(f.firstFolder, {
-    ...f.record,
-    status: "stopped",
-    report: null,
-    chains: [
-      {
-        ...first,
-        report: null,
-        series: {
-          ...first.series,
-          status: "failed",
-          ending: null,
-          reason: "Could not read the fix commits.",
-        },
-      },
-      { ...second, report: null },
-    ],
-  })
-
-  await assert.rejects(keep(), (error: Error) => {
-    assert.ok(error.message.includes(detached), error.message)
-    assert.match(error.message, /Chain 2 is already in Repo Edu.*stays local/)
-    assert.doesNotMatch(error.message, /Push main/)
-    return true
-  })
-  assert.equal(await git(f.triesRoot, ["rev-parse", "main"]), main)
-  assert.equal(await git(f.copy1Path, ["rev-parse", "HEAD"]), detached)
-  const kept = await git(f.repoEduRoot, ["rev-parse", "HEAD"])
-
-  await git(f.copy1Path, [
-    "switch",
-    "-C",
-    `${seedName}/try-1/build-1`,
-    detached,
-  ])
-  assert.equal((await keep()).status, "kept")
-  assert.equal(await git(f.triesRoot, ["rev-parse", "main^2"]), detached)
-  assert.equal(await git(f.repoEduRoot, ["rev-parse", "HEAD"]), kept)
+  assert.equal(
+    await git(f.triesRoot, [
+      "rev-list",
+      "--reverse",
+      `${f.startCommit}..main^2`,
+    ]),
+    [f.build1Sha, f.fix1Sha, clean, latest].join("\n"),
+  )
 })
 
 test("keepSeedTry rolls back completely when commits conflict after HEAD moved on", async (t) => {

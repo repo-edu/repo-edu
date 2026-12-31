@@ -3,12 +3,10 @@ import { join, resolve } from "node:path"
 import { execa } from "execa"
 import { moveSeriesHandoffs } from "./evidence.js"
 import { errorMessage } from "./feedback.js"
-import { readSeriesRoundData } from "./round-data-files.js"
 import { seedBuildNames, seedTryName } from "./round-paths.js"
 import {
   isContinuingSeedTry,
   keptChainOf,
-  type SeedTryChain,
   type SeedTryRecord,
   seedTryCopyPath,
 } from "./seed-try-records.js"
@@ -32,16 +30,16 @@ export async function seedTryCheckout(
   }
 }
 
-/** Fetch the named commits together without adding refs in the receiving checkout. */
-export async function fetchSeedTryCommits(
+/** Fetch one commit and its history without adding refs in the receiving checkout. */
+export async function fetchSeedTryCommit(
   from: string,
   to: string,
-  commits: readonly [string, ...string[]],
+  commit: string,
   signal?: AbortSignal,
 ): Promise<void> {
   await execa(
     "git",
-    ["fetch", "--no-tags", "--no-write-fetch-head", from, ...commits],
+    ["fetch", "--no-tags", "--no-write-fetch-head", from, commit],
     {
       cwd: to,
       cancelSignal: signal,
@@ -157,48 +155,10 @@ function buildLine(index: number, sha: string): string {
   return `Build ${index}: ${sha} `
 }
 
-async function commitId(cwd: string, ref: string): Promise<string> {
-  const { stdout } = await execa(
-    "git",
-    ["rev-parse", "--verify", `${ref}^{commit}`],
-    { cwd },
-  )
-  return stdout
-}
-
-/** The branch can move between rounds, so a later fix need not include an earlier one. */
-async function requiredBuildCommits(
-  tryFolder: string,
-  chain: SeedTryChain,
-  repoEduRoot: string,
-) {
-  const required = new Set(chain.series.commits)
-  if (chain.build.commit !== null) required.add(chain.build.commit)
-
-  // The list for keep omits clean audits. A stopped round can also be ahead of try.json.
-  const { label } = chain.series
-  if (label !== null) {
-    const rounds = await readSeriesRoundData({ roundRoot: tryFolder }, label)
-    for (const { landedCommits } of rounds) {
-      for (const { repository, sha } of landedCommits) {
-        if (repository === "repo-edu") required.add(sha)
-      }
-    }
-  }
-
-  // A build or audit can stop after committing off the branch but before saving the ID.
-  if (chain.series.status !== "finished") {
-    const copy = seedTryCopyPath(repoEduRoot, chain.copy)
-    if (await hasGitCheckout(copy)) required.add(await commitId(copy, "HEAD"))
-  }
-  return required
-}
-
 /** Only an ended try comes here. Its record cannot tell whether the Git write succeeded. */
 export async function archiveSeedTry(
   cwd: string,
   current: SavedSeedTry,
-  context: { repoEduRoot: string },
   retry: string,
 ) {
   const { tryFolder, record } = current
@@ -213,24 +173,12 @@ export async function archiveSeedTry(
     const lines = [`Start: ${record.startCommit}`]
     for (const chain of record.chains.toSorted((a, b) => a.index - b.index)) {
       const { branch } = seedBuildNames(tryFolder, chain.index)
-      const tip = await commitId(cwd, `refs/heads/${branch}`)
-      const required = await requiredBuildCommits(
-        tryFolder,
-        chain,
-        context.repoEduRoot,
+      // The branch advances even if the runner stops before recording the commit.
+      const { stdout: tip } = await execa(
+        "git",
+        ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`],
+        { cwd },
       )
-      for (const commit of required) {
-        if (commit === tip) continue
-        const check = await execa(
-          "git",
-          ["merge-base", "--is-ancestor", commit, tip],
-          { cwd, reject: false },
-        )
-        if (check.exitCode !== 0)
-          throw new Error(
-            `Build ${chain.index}: could not confirm that ${branch} at ${tip} includes commit ${commit}.${check.stderr ? `\n${check.stderr}` : ""}`,
-          )
-      }
       const empty = tip === record.startCommit
       if (!empty) parents.push("-p", tip)
       const coder = `${chain.coder.assistant} ${chain.release} ${chain.coder.effort}`

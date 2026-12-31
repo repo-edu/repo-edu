@@ -9,7 +9,7 @@ import { seedTryName } from "./round-paths.js"
 import {
   archiveNotice,
   archiveSeedTry,
-  fetchSeedTryCommits,
+  fetchSeedTryCommit,
   removeArchivedCopies,
   seedTryCheckout,
 } from "./seed-try-archive.js"
@@ -285,12 +285,7 @@ export async function keepSeedTry(
       `Try of ${input.seedName} already kept chain ${alreadyKept.index}. Start a new try with pnpm audit-round file-audit build ${input.seedName} to try again.`,
     )
     if (chain !== alreadyKept) throw refusal
-    const archive = await archiveSeedTry(
-      triesRoot,
-      current,
-      input.context,
-      retry,
-    )
+    const archive = await archiveSeedTry(triesRoot, current, retry)
     const { removedCopies, removedBranches } = await removeArchivedCopies(
       triesRoot,
       tryFolder,
@@ -321,7 +316,7 @@ export async function keepSeedTry(
   const previous =
     record.status === "stopped"
       ? null
-      : await archiveSeedTry(triesRoot, current, input.context, retry)
+      : await archiveSeedTry(triesRoot, current, retry)
 
   let sourceCommits: readonly [string, ...string[]]
   try {
@@ -334,10 +329,10 @@ export async function keepSeedTry(
         fixes.add(sha)
     }
     sourceCommits = [chain.build.commit, ...fixes]
-    await fetchSeedTryCommits(
+    await fetchSeedTryCommit(
       triesRoot,
       input.context.repoEduRoot,
-      sourceCommits,
+      sourceCommits[sourceCommits.length - 1],
     )
   } catch (error) {
     throw new Error(
@@ -426,7 +421,6 @@ export async function keepSeedTry(
     (await archiveSeedTry(
       triesRoot,
       { tryFolder, record: updatedRecord },
-      input.context,
       retry,
     ))
   const { removedCopies } = await removeArchivedCopies(

@@ -11,7 +11,7 @@ import {
   archiveNotice,
   archiveSeedTry,
   discardFreshBranch,
-  fetchSeedTryCommits,
+  fetchSeedTryCommit,
   hasGitCheckout,
   removeArchivedCopies,
   removeWorktreeCopy,
@@ -327,9 +327,7 @@ export async function runSeedTry(
     // The chosen folder is already the next number. Finish the previous
     // try under its own name before reusing any working folder.
     const previous =
-      current === null
-        ? null
-        : await archiveSeedTry(triesRoot, current, context, rerun)
+      current === null ? null : await archiveSeedTry(triesRoot, current, rerun)
     if (current !== null && previous?.created) {
       if (keptChainOf(current.record) === null)
         return {
@@ -356,10 +354,10 @@ export async function runSeedTry(
         rerun,
       )
     startCommit = await dependencies.readHead(context.repoEduRoot)
-    await fetchSeedTryCommits(
+    await fetchSeedTryCommit(
       context.repoEduRoot,
       triesRoot,
-      [startCommit],
+      startCommit,
       signal,
     )
     started = new Date(now()).toISOString()
@@ -900,12 +898,7 @@ export async function runSeedTry(
     reportMarkdown,
   )
   const record = await persist("finished")
-  const archive = await archiveSeedTry(
-    triesRoot,
-    { tryFolder, record },
-    context,
-    rerun,
-  )
+  const archive = await archiveSeedTry(triesRoot, { tryFolder, record }, rerun)
   return {
     status: "finished",
     outcome: "finished",

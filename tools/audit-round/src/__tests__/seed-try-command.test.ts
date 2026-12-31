@@ -402,76 +402,16 @@ async function stoppedTry(t: TestContext) {
   return { ...fixture, keep, record }
 }
 
-test("an early keep requires the clean audit in the archive and picks only the build", async (t) => {
-  const { f, triesRoot, startCommit, installed, keep, record } =
-    await stoppedTry(t)
-  const branch = `${seedName}/try-1/build-1`
-  const [copy] = installed
-  const main = await git(triesRoot, "rev-parse", "main")
-  const build = record.chains[0].build.commit
-  assert.ok(build)
-  const clean = await git(copy, "rev-parse", "HEAD")
-  assert.match(
-    await git(copy, "show", "-s", "--format=%s", clean),
-    /-audit .* clean:/,
-  )
-
-  // Leave the clean record on the working folder's HEAD alone.
-  await git(copy, "switch", "--detach")
-  await git(triesRoot, "branch", "-f", branch, build)
-  assert.equal(await keep(), 1)
-  const failure = f.errors.at(-1) ?? ""
-  assert.ok(failure.includes(branch), failure)
-  assert.ok(failure.includes(clean), failure)
-  assert.match(
-    failure,
-    /Rerun: pnpm audit-round file-audit keep create-result 1/,
-  )
-  assert.equal(await git(triesRoot, "rev-parse", "main"), main)
-  const kept = await git(f.repoRoot, "rev-parse", "HEAD")
-  assert.equal(await git(f.repoRoot, "rev-parse", "HEAD^"), startCommit)
-
-  // Any descendant of both recorded commits is a valid archive parent.
-  await git(copy, "switch", "-C", branch, clean)
-  await writeFile(join(copy, "later"), "later work\n")
-  const tip = await commitAll(copy, "Later work")
-  assert.equal(await keep(), 0, f.errors.join("\n"))
-  assert.equal(await git(triesRoot, "rev-parse", "main^2"), tip)
-  assert.equal(await git(triesRoot, "rev-parse", "main^2^"), clean)
-  assert.equal(await git(f.repoRoot, "rev-parse", "HEAD"), kept)
-})
-
-test("an early keep waits for the branch to include an unfinished build's detached commit", async (t) => {
-  const { f, triesRoot, installed, keep } = await stoppedTry(t)
-  const branch = `${seedName}/try-1/build-2`
-  const main = await git(triesRoot, "rev-parse", "main")
-  const [, copy] = installed
-  await git(copy, "switch", "--detach")
-  await writeFile(join(copy, "unfinished"), "original\n")
-  const sibling = await commitAll(copy, "Incomplete sibling")
-
-  assert.equal(await keep(), 1)
-  const failure = f.errors.at(-1) ?? ""
-  assert.ok(failure.includes(branch), failure)
-  assert.ok(failure.includes(sibling), failure)
-  assert.match(failure, /Chain 1 is already in Repo Edu.*stays local/)
-  assert.doesNotMatch(failure, /Push main/)
-  assert.equal(await git(triesRoot, "rev-parse", "main"), main)
-  assert.equal(await git(copy, "rev-parse", "HEAD"), sibling)
-  const kept = await git(f.repoRoot, "rev-parse", "HEAD")
-
-  await git(copy, "switch", "-C", branch, sibling)
-  assert.equal(await keep(), 0, f.errors.join("\n"))
-  assert.equal(await git(triesRoot, "rev-parse", "main^3"), sibling)
-  assert.equal(await git(f.repoRoot, "rev-parse", "HEAD"), kept)
-})
-
 test("an early keep retries the archive and partial removal without picking twice or deleting a moved branch", async (t) => {
   const { f, triesRoot, firstFolder, startCommit, installed, keep } =
     await stoppedTry(t)
   const root = await git(triesRoot, "rev-parse", "main")
   const [copy1, copy2] = installed
-  const tip = await git(copy1, "rev-parse", "HEAD")
+  const clean = await git(copy1, "rev-parse", "HEAD")
+  assert.match(
+    await git(copy1, "show", "-s", "--format=%s", clean),
+    /-audit .* clean:/,
+  )
   // The incomplete build committed before the runner could record its ID.
   await writeFile(join(copy2, "unfinished"), "original\n")
   const sibling = await commitAll(copy2, "Incomplete sibling")
@@ -480,6 +420,10 @@ test("an early keep retries the archive and partial removal without picking twic
   assert.equal(await keep(), 1)
   const landed = await git(f.repoRoot, "rev-parse", "HEAD")
   assert.equal(await git(f.repoRoot, "rev-parse", "HEAD^"), startCommit)
+  assert.equal(
+    await readFile(join(f.repoRoot, seedSource), "utf8"),
+    "export const create = () => 'kept'\n",
+  )
   assert.deepEqual(
     (await readSeedTryRecord(firstFolder))?.chains[0].keptCommits,
     [landed],
@@ -499,11 +443,11 @@ test("an early keep retries the archive and partial removal without picking twic
   const entry = await git(triesRoot, "rev-parse", "main")
   assert.equal(
     await git(triesRoot, "show", "-s", "--format=%P", entry),
-    [root, tip, sibling].join(" "),
+    [root, clean, sibling].join(" "),
   )
   assert.equal(
     await git(triesRoot, "rev-parse", `${seedName}/try-1/build-1`),
-    tip,
+    clean,
   )
   await git(triesRoot, "worktree", "unlock", copy2)
   await writeFile(join(copy2, "unfinished"), "later\n")

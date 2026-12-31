@@ -676,14 +676,15 @@ the file it took and keeps its numbers and `--model`.
    are saved, the runner [archives the try](#archiving-a-seed-try). A later named build removes
    the old copies and starts a fresh try from current `HEAD` in the next
    [numbered folder](targets-and-files.md#names). Earlier reports stay in place.
-4. `file-audit keep <seed> <coder>` fetches the chosen build and every recorded fix from
-   `repo-edu-tries` in one Git call. It names each commit by full ID. A later fix can start
-   from the build again and leave an earlier fix out of its history. The IDs work even in a
-   clone with only `main`. The fetch adds no branch or tag to Repo Edu.
-   For a stopped try, the runner adds any fixes that the chain's rounds saved before
-   `try.json` could record them. It keeps each fix once in round order and skips clean audits.
-   If reading or fetching the commits fails, nothing lands. The runner applies the same list
-   to Repo Edu's `HEAD` in order via `git cherry-pick`, keeping the exact messages.
+4. `file-audit keep <seed> <coder>` lists the chosen build and its fixes from `try.json`.
+   For a stopped try, it also reads the chain's round data for fixes saved before the
+   runner could update `try.json`. The build comes first, then each fix once in round order.
+   The list skips clean audits.
+   The runner fetches the last commit on the list from `repo-edu-tries` by its full ID.
+   The last fix brings the build and earlier fixes with it. With no fixes, the runner
+   fetches the build. This works from a clone with only `main` and adds no branch or tag
+   to Repo Edu. If reading or fetching the commits fails, nothing lands. The runner applies
+   the list in order to Repo Edu's `HEAD` with `git cherry-pick`, keeping the exact messages.
    `<coder>` selects one chain
    of the current try by assistant name, capability tag (full or partial), configured model,
    resolved release, full coder label or 1-based build number (use the build number when
@@ -834,17 +835,13 @@ tries. The runner never pushes. A try that can still continue stays on its local
    `<seed>/try-<n>:` of the ended try. Reuse an existing entry. Before setting up a fresh try,
    refuse a name already there. An older `plan-evidence` checkout could otherwise give new
    builds an archived try's name.
-2. Read every local build branch. A branch can move between rounds. Require it to include
-   the original build and all fixes recorded in `try.json`. Check every Repo Edu commit in
-   the chain's round data too, including clean audits. For an unfinished chain with a working
-   folder, also require the branch to include that folder's `HEAD`. A build or audit can stop
-   after committing off the branch but before the runner saves the ID.
-   Use `git commit-tree` with the previous tree and tip of
-   `main` as tree and first parent. Further parents are the branch tips in build order, even
-   for unfinished builds and trailing clean records. The message names the shared start and
+2. Read the tip of every local build branch. It includes commits even when the runner
+   stopped before saving their IDs. Use `git commit-tree` with the previous tree and tip
+   of `main` as tree and first parent. Further parents are the branch tips in build order,
+   even for unfinished builds and trailing clean records. The message names the shared start and
    each build's number, coder and full ID. A branch still at the start has no commit and adds
    no parent. Use `git update-ref` with the previous tip so a concurrent write wins.
-3. If the lookup, branch check or write fails, stop even in a batch. Keep the worktrees and
+3. If the lookup, branch read or write fails, stop even in a batch. Keep the worktrees and
    branches. Repeat the command that called the archive. If an early `keep` cannot open the
    checkout, it reports that the try stays local. No archive write was attempted.
    If the checkout or `main` is unavailable for an ended try, both commands name the saved
