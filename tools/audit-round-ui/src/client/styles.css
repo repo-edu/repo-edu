@@ -275,3 +275,61 @@
 .scrollbar-none::-webkit-scrollbar {
   display: none;
 }
+
+.nav-tone-done {
+  --nav-tone: var(--success);
+}
+
+.nav-tone-live {
+  --nav-tone: var(--primary);
+}
+
+.nav-tone-ruling {
+  --nav-tone: var(--warning);
+}
+
+.nav-tone-failed {
+  --nav-tone: var(--destructive);
+}
+
+.nav-tone-stopped {
+  --nav-tone: var(--muted-foreground);
+}
+
+.nav-lifted-chip {
+  --nav-top: 20%;
+  --nav-bottom: 7%;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--nav-tone) var(--nav-top), var(--card)),
+    color-mix(in srgb, var(--nav-tone) var(--nav-bottom), var(--card))
+  );
+  /* Reserve the selected border so wrapped stage labels stay in place. */
+  border: 1.5px solid transparent;
+}
+
+.nav-lifted-chip:not(.nav-selected):hover {
+  --nav-top: 30%;
+  --nav-bottom: 12%;
+}
+
+.nav-lifted-chip.nav-selected {
+  --nav-top: 44%;
+  --nav-bottom: 20%;
+  position: relative;
+  z-index: 10;
+  border-color: var(--nav-tone);
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 9px color-mix(in srgb, var(--background) 85%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--nav-tone) 60%, transparent);
+}
+
+@keyframes nav-brighten {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.25); }
+}
+
+.nav-live-pulse {
+  animation: nav-brighten 1.6s ease-in-out infinite;
+}

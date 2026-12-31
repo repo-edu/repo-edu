@@ -223,7 +223,7 @@ async function mountViewer(
   }
 }
 
-test("shows one phase at a time with L1/L2/Σ lane bar, shared vet outline, running phase subtitle, live Tools toggle and no Maximise", async (t) => {
+test("switches across parallel reviews in one click and keeps one pane with live tool controls", async (t) => {
   const { window, container, latestSource } = await mountViewer(
     t,
     "/runs/parallel-1",
@@ -480,19 +480,26 @@ test("shows one phase at a time with L1/L2/Σ lane bar, shared vet outline, runn
   assert.equal(container.querySelector('button[aria-label^="Maximise"]'), null)
   assert.equal(container.querySelector('button[aria-label^="Restore"]'), null)
 
-  // Lane bar lists L1, L2 and Σ with running phase subtitle on L1 (`vet`) and Σ (`merge`).
-  const laneBar = container.querySelector('[data-lane-bar="true"]')
-  assert.ok(laneBar)
-  const l1 = laneBar.querySelector('[data-audit-lane-entry="auditor-1"]')
-  const l2 = laneBar.querySelector('[data-audit-lane-entry="auditor-2"]')
-  const shared = laneBar.querySelector('[data-audit-lane-entry="shared"]')
-  assert.ok(l1 && l2 && shared)
-  assert.equal(l1.querySelector("[data-running-phase]")?.textContent, "vet")
-  assert.equal(l2.querySelector("[data-running-phase]"), null)
-  assert.equal(
-    shared.querySelector("[data-running-phase]")?.textContent,
-    "merge",
+  const stages = container.querySelector('[data-nav-column="stages"]')
+  const phases = container.querySelector('[data-nav-column="phases"]')
+  assert.ok(stages && phases)
+  assert.equal(stages.textContent, "detail R1") // Stored labels pass through unchanged.
+  assert.deepEqual(
+    [...phases.querySelectorAll("[data-row-label]")].map(
+      (node) => node.textContent,
+    ),
+    ["Audit", "Vet", "Merge"],
   )
+  assert.ok(phases.querySelector('[data-pass-through="2"]'))
+  assert.ok(phases.querySelector('[data-connector="join"]'))
+  const l1 = phases.querySelector('[data-phase-pill="r1::audit 1"]')
+  const l2 = phases.querySelector('[data-phase-pill="r1::audit 2"]')
+  const shared = phases.querySelector('[data-phase-pill="r1::merge"]')
+  assert.ok(l1 && l2 && shared)
+  assert.equal(shared.getAttribute("aria-pressed"), "true")
+  assert.equal(shared.getAttribute("data-nav-state"), "running")
+  assert.ok(shared.classList.contains("nav-live-pulse"))
+  assert.ok(shared.classList.contains("nav-selected"))
   // Tooltips carry full name, assistant/model/effort, status and time.
   assert.match(
     l1.getAttribute("aria-label") ?? "",
@@ -503,15 +510,17 @@ test("shows one phase at a time with L1/L2/Σ lane bar, shared vet outline, runn
     /Auditor 2.*codex gpt-6\.3-astra xhigh.*finished/,
   )
 
-  // Click L1 -> shows L1's phases with parallel vetters inside one shared outline.
   await React.act(async () => {
-    l1.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+    l2.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
+  assert.ok(container.querySelector('section[data-slot-id="r1::audit 2"]'))
+  assert.equal(shared.getAttribute("aria-pressed"), "false")
+  assert.ok(!shared.classList.contains("nav-selected"))
   const vetGroup = container.querySelector('[data-parallel-group="vet"]')
   assert.ok(vetGroup)
   assert.deepEqual(
     [...vetGroup.querySelectorAll("button")].map((b) => b.textContent?.trim()),
-    ["vet (otx)", "vet (gtx)"],
+    ["otx", "gtx"],
   )
   // Clicking vet (gtx) switches the single reading pane to vet 1 gtx and holds the run.
   const vetGtxBtn = container.querySelector(
@@ -532,17 +541,17 @@ test("shows one phase at a time with L1/L2/Σ lane bar, shared vet outline, runn
     ),
   )
 
-  // Reveal selected phase button inside a parallel sibling outline on scrolling-row resize (Decision 2 item 9).
-  const phaseScrollRow = container.querySelector('[data-scroll-row="phases"]')
-  assert.ok(phaseScrollRow)
+  // Resizing either column reveals its own selection, even inside a group.
   const scrollSpy = t.mock.method(
     window.HTMLButtonElement.prototype,
     "scrollIntoView",
   )
   scrollSpy.mock.resetCalls()
-  phaseScrollRow.dispatchEvent(new window.Event("resize"))
+  phases.dispatchEvent(new window.Event("resize"))
   assert.equal(scrollSpy.mock.callCount(), 1)
   assert.equal(scrollSpy.mock.calls[0].this, vetGtxBtn)
+  stages.dispatchEvent(new window.Event("resize"))
+  assert.equal(scrollSpy.mock.calls[1].this, stages.querySelector("button"))
 
   // Clicking audit (atx) shows GFM table and toggles tool calls live.
   const auditBtn = container.querySelector(
@@ -599,7 +608,305 @@ test("shows one phase at a time with L1/L2/Σ lane bar, shared vet outline, runn
   )
 })
 
-test("hides lane bar on single-lane round and split call, folds single-phase step and keeps runner steps ungrouped", async (t) => {
+test("sizes the phase column for horizontal panels and pins labels only beyond 400 px", async (t) => {
+  const { container, latestSource, window } = await mountViewer(
+    t,
+    "/runs/panels",
+  )
+  const runId = "panels"
+  const timestamp = 1_700_000_000_000
+  const stream = latestSource("/api/runs/panels/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) =>
+    stream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  const cases = [
+    [1, 2, 196],
+    [2, 1, 196],
+    [2, 2, 252],
+    [2, 3, 336],
+    [3, 2, 346],
+    [4, 1, 320],
+    [4, 2, 440],
+    [3, 3, 472],
+  ]
+  const start = (
+    roundId: string,
+    phase: "audit" | "vet" | "plan-design",
+    auditor: number | null,
+    slotKey: string,
+    tag: string,
+  ) => {
+    emit({
+      type: "slot-started",
+      runId,
+      timestamp,
+      laneId: auditor === null ? "default" : `auditor-${auditor}`,
+      roundId,
+      slotKey,
+      phase,
+      auditor,
+      assistant: "claude",
+      selection: { model: "claude-opus-5", effort: "xhigh", tag },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+  }
+  await React.act(async () => {
+    for (const [tracks, vetters] of cases) {
+      const roundId = `r${tracks}-${vetters}`
+      for (let i = 1; i <= tracks; i++) {
+        const auditor = tracks === 1 ? null : i
+        start(roundId, "audit", auditor, `audit ${i}`, "atx")
+        for (const tag of ["otx", "gbx", "abx"].slice(0, vetters)) {
+          start(roundId, "vet", auditor, `vet ${i} ${tag}`, tag)
+        }
+      }
+    }
+    for (const [i, tag] of ["atx", "otx", "gbx"].entries()) {
+      start("init", "plan-design", null, `plan-design ${i + 1}`, tag)
+    }
+  })
+  const select = async (id: string) => {
+    const stage = container.querySelector(`[data-round-pill="${id}"]`)
+    assert.ok(stage)
+    await React.act(async () => {
+      stage.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+    })
+    const phases = container.querySelector('[data-nav-column="phases"]')
+    assert.ok(phases)
+    return phases
+  }
+  for (const [tracks, vetters, required] of cases) {
+    const phases = await select(`r${tracks}-${vetters}`)
+    assert.equal(
+      phases
+        .getAttribute("style")
+        ?.includes(`--phase-width: ${Math.min(400, required)}px`),
+      true,
+    )
+    assert.equal(
+      phases.querySelectorAll("button").length,
+      tracks * (1 + vetters),
+    )
+    assert.equal(
+      phases.querySelectorAll("[data-parallel-group]").length,
+      vetters > 1 ? tracks : 0,
+    )
+    assert.equal(
+      phases.querySelectorAll("[data-row-label].sticky").length,
+      required > 400 ? 2 : 0,
+    )
+    if (required > 400) {
+      assert.match(
+        phases.getAttribute("style") ?? "",
+        /scroll-padding-inline-start: 56px/,
+      )
+      assert.ok(phases.classList.contains("overflow-x-auto"))
+    }
+    if (tracks === 1) assert.ok(phases.querySelector('[data-connector="fork"]'))
+  }
+  const init = await select("init")
+  assert.match(init.getAttribute("style") ?? "", /--phase-width: 248px/)
+  assert.deepEqual(
+    [...init.querySelectorAll("button")].map((node) => node.textContent),
+    ["#1 atx", "#2 otx", "#3 gbx"],
+  )
+})
+
+test("keeps a restarted seed and a later seed separate across four scrolling coder tracks", async (t) => {
+  const { container, window, latestSource } = await mountViewer(
+    t,
+    "/runs/batch",
+  )
+  const runId = "batch"
+  const timestamp = 1_700_000_000_000
+  const stream = latestSource("/api/runs/batch/events")
+  let seq = 0
+  const emit = (event: ViewerEvent) =>
+    stream.emitMessage(SSE_EVENT_VIEWER_EVENT, event, String(seq++))
+  const section = (text: string, roundId: string | null = null) =>
+    emit({
+      runId,
+      timestamp,
+      type: "notice",
+      level: "section",
+      text,
+      roundId,
+      laneId: null,
+      slotKey: null,
+    })
+  const stage = (
+    source: string,
+    roundId: string,
+    index: number,
+    label: string,
+    elapsed: number,
+  ) => {
+    const laneId = `chain-${index}`
+    const build = label === "Build"
+    const phase = build ? "implement" : "audit"
+    const slotKey = build ? `implement ${index}` : "audit"
+    const model = "claude-opus-5"
+    const base = { runId: source, timestamp, roundId, laneId }
+    emit({
+      ...base,
+      type: "round-started",
+      label,
+      title: label,
+      name: label,
+      target: `try-demo-${index}`,
+      spanLabel: build ? `build ${index}` : `chain ${index}`,
+      logPath: "/tmp/round.log",
+      markdownPath: null,
+      openingNote: null,
+      stopAfter: false,
+      phases: build
+        ? [
+            {
+              slotKey,
+              phase,
+              assistant: "claude",
+              model,
+              effort: "xhigh",
+              source: "settings",
+            },
+          ]
+        : [],
+    })
+    emit({
+      ...base,
+      type: "slot-started",
+      phase,
+      slotKey,
+      auditor: null,
+      assistant: "claude",
+      selection: { model, tag: "abx", effort: "xhigh" },
+      mode: "fresh",
+      reportPath: null,
+      clock: clock(0),
+    })
+    emit({
+      ...base,
+      type: "slot-finished",
+      status: "finished",
+      slotKey,
+      reason: null,
+      outcome: null,
+      tokens: [],
+      clock: clock(elapsed),
+    })
+  }
+  const coder = (
+    index: number,
+    seed: string,
+    status: "finished" | "building",
+  ) =>
+    emit({
+      runId,
+      timestamp,
+      type: "lane-updated",
+      laneId: `chain-${index}`,
+      roundId: null,
+      kind: "chain",
+      index,
+      label: `Coder ${index}`,
+      assistant: "claude",
+      model: `model-${seed}`,
+      effort: "xhigh",
+      worktreePath: `/tmp/${seed}-${index}`,
+      status,
+    })
+  await React.act(async () => {
+    stage("previous", "r1", 1, "Round 2", 1000)
+    stream.emitMessage(SSE_EVENT_EARLIER_RUN_END, {
+      runId: "previous",
+      status: "interrupted",
+    })
+    section("Seed 1 of 2: first")
+    for (let i = 1; i <= 4; i++) coder(i, "first", "finished")
+    stage(runId, "r1", 1, "Round 2", 12000)
+    stage(runId, "r2", 1, "Round 10", 42000)
+    section("Glance", "r2")
+    stage(runId, "r3", 4, "Round 3", 9000)
+    section("Seed 2 of 2: second")
+    coder(1, "second", "building")
+    stage(runId, "b1", 1, "Build", 6000)
+    emit({
+      runId,
+      timestamp,
+      type: "ruling-requested",
+      laneId: "chain-1",
+      roundId: "b1",
+      slotKey: "implement 1",
+      ruling: {
+        target: "try-demo-1",
+        title: "Build",
+        ruling: "/tmp/ruling.md",
+        reports: [],
+        fixerSide: null,
+        questions: [],
+        panel: [],
+      },
+      rulingText: "Choose.",
+    })
+  })
+  const stages = container.querySelector('[data-nav-column="stages"]')
+  assert.ok(stages)
+  assert.ok(stages.classList.contains("overflow-x-auto"))
+  assert.deepEqual(
+    [...stages.querySelectorAll("h2,[data-row-label],[data-restart-mark]")].map(
+      (node) => node.textContent,
+    ),
+    [
+      "Seed 1 of 2: first",
+      "Round 2",
+      "restart",
+      "Round 2",
+      "Round 3",
+      "Round 10",
+      "Seed 2 of 2: second",
+      "Build",
+    ],
+  )
+  const first = stages.querySelector('[data-round-pill="r1"]')
+  const second = stages.querySelector('[data-round-pill="b1"]')
+  assert.ok(first && second)
+  assert.match(
+    first.getAttribute("aria-label") ?? "",
+    /model-first.*finished.*first-1.*42 s/,
+  )
+  assert.equal(first.getAttribute("data-nav-state"), "finished")
+  assert.match(
+    second.getAttribute("aria-label") ?? "",
+    /model-second.*awaiting ruling.*second-1.*6 s/,
+  )
+  assert.equal(second.textContent, "›")
+  await React.act(async () => {
+    first.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.equal(
+    container.querySelector("[data-round-clock]")?.textContent,
+    "Round 2 12 s",
+  )
+  await React.act(async () => {
+    second.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
+  })
+  assert.deepEqual(
+    [
+      ...container.querySelectorAll(
+        '[data-nav-column="phases"] [data-row-label]',
+      ),
+    ].map((node) => node.textContent),
+    ["Impl", "Ruling"],
+  )
+  assert.equal(
+    container.querySelector("[data-ruling-pill]")?.textContent,
+    "waiting",
+  )
+})
+
+test("shows the stage name once beside a lone model and keeps runner commands separate", async (t) => {
   const { window, container, latestSource } = await mountViewer(
     t,
     "/runs/single-1",
@@ -643,7 +950,7 @@ test("hides lane bar on single-lane round and split call, folds single-phase ste
       roundId: "s1",
       name: "S1",
       title: "Step 1",
-      label: "S1",
+      label: "Step 1",
       target: "demo",
       spanLabel: "step",
       openingNote: null,
@@ -711,6 +1018,7 @@ test("hides lane bar on single-lane round and split call, folds single-phase ste
       ["design 2", "design", "otx"],
       ["try 1", "step", null],
       ["pnpm check", "step", null],
+      ["pnpm test packages/application-contract", "step", null],
     ] as const) {
       emit({
         runId: run.runId,
@@ -747,8 +1055,6 @@ test("hides lane bar on single-lane round and split call, folds single-phase ste
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run })
   })
 
-  // No lane bar on single-lane round.
-  assert.equal(container.querySelector('[data-lane-bar="true"]'), null)
   // Designers share a parallel outline while runner steps stay separate without outlines.
   assert.ok(container.querySelector('[data-parallel-group="design"]'))
   assert.equal(container.querySelector('[data-parallel-group="step"]'), null)
@@ -758,18 +1064,34 @@ test("hides lane bar on single-lane round and split call, folds single-phase ste
     "pnpm check",
   )
 
-  // S1 is folded onto its round button as `S1 (gbx)`; clicking it hides the phase row.
+  const command = container.querySelector(
+    '[data-phase-pill="split-1::pnpm test packages/application-contract"]',
+  )
+  assert.equal(command?.textContent, "pnpm test packages/application-contract")
+  assert.ok(command?.classList.contains("wrap-anywhere"))
+  assert.ok(!command?.classList.contains("whitespace-nowrap"))
+  const stagesBefore = [...container.querySelectorAll("[data-round-pill]")]
   const s1Btn = container.querySelector('button[data-round-pill="s1"]')
   assert.ok(s1Btn)
-  assert.equal(s1Btn.textContent?.trim(), "S1 (gbx)")
+  assert.equal(s1Btn.textContent?.trim(), "Step 1")
   await React.act(async () => {
     s1Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
-  assert.equal(container.querySelector('[data-scroll-row="phases"]'), null)
-  assert.equal(container.querySelector('[data-lane-bar="true"]'), null)
+  const leaf = container.querySelector('[data-nav-column="phases"]')
+  assert.equal(leaf?.textContent, "gbx")
+  assert.equal(leaf?.querySelector("[data-row-label]"), null)
+  assert.equal(
+    leaf?.querySelector("button")?.getAttribute("aria-pressed"),
+    "true",
+  )
+  const stagesAfter = container.querySelectorAll("[data-round-pill]")
+  assert.equal(stagesAfter.length, stagesBefore.length)
+  for (const [i, stage] of stagesBefore.entries()) {
+    assert.equal(stagesAfter[i], stage)
+  }
 })
 
-test("renders two-coder seed try with indented audit lanes, coder status words, Σ reports and unified Run log with coder badges", async (t) => {
+test("opens seed builds and reports directly and shows every auditor beside a chain round", async (t) => {
   const { window, container, latestSource } = await mountViewer(
     t,
     "/runs/seed-two",
@@ -873,7 +1195,7 @@ test("renders two-coder seed try with indented audit lanes, coder status words, 
       roundId: "c1-r1",
       name: "R1",
       title: "Chain 1 R1",
-      label: "R1",
+      label: "Round 1",
       target: "try-fix-lock-1",
       spanLabel: "chain 1",
       openingNote: null,
@@ -933,13 +1255,22 @@ test("renders two-coder seed try with indented audit lanes, coder status words, 
       roundId: "b2",
       name: "Build 2",
       title: "Build 2",
-      label: "build 2",
+      label: "Build",
       target: "try-fix-lock-2",
       spanLabel: "build 2",
       openingNote: null,
       logPath: "/tmp/b2.log",
       markdownPath: null,
-      phases: [],
+      phases: [
+        {
+          phase: "implement",
+          slotKey: "implement 2",
+          assistant: "gemini",
+          model: "gemini-4-neon",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ],
       stopAfter: false,
     })
     emit({
@@ -995,13 +1326,22 @@ test("renders two-coder seed try with indented audit lanes, coder status words, 
       roundId: "rep-1",
       name: "Report",
       title: "Report",
-      label: "report",
+      label: "Report",
       target: "fix-lock",
       spanLabel: "report",
       openingNote: null,
       logPath: "/tmp/rep.log",
       markdownPath: null,
-      phases: [],
+      phases: [
+        {
+          phase: "try-report",
+          slotKey: "try-report",
+          assistant: "claude",
+          model: "claude-fable-5-2",
+          effort: "xhigh",
+          source: "settings",
+        },
+      ],
       stopAfter: false,
     })
     emit({
@@ -1032,12 +1372,23 @@ test("renders two-coder seed try with indented audit lanes, coder status words, 
     runStream.emitMessage(SSE_EVENT_REPLAY_COMPLETE, { run })
   })
 
-  const c1 = container.querySelector('[data-coder-entry="chain-1"]')
-  const c2 = container.querySelector('[data-coder-entry="chain-2"]')
-  const rep = container.querySelector('[data-coder-entry="reports"]')
+  const c1 = container.querySelector('[data-round-pill="c1-r1"]')
+  const c2 = container.querySelector('[data-round-pill="b2"]')
+  const rep = container.querySelector('[data-round-pill="rep-1"]')
   assert.ok(c1 && c2 && rep)
-  assert.equal(c1.querySelector("[data-coder-status]")?.textContent, "auditing")
-  assert.equal(c2.querySelector("[data-coder-status]")?.textContent, "building")
+  assert.deepEqual(
+    [...container.querySelectorAll("[data-row-label]")].map(
+      (node) => node.textContent,
+    ),
+    ["Build", "Round 1", "Report"],
+  )
+  assert.equal(c1.textContent, "›")
+  assert.equal(c2.textContent, "gbx")
+  assert.equal(rep.textContent, "atx")
+  assert.match(c1.getAttribute("aria-label") ?? "", /Coder 1.*auditing.*try-1/)
+  assert.match(c2.getAttribute("aria-label") ?? "", /Coder 2.*building.*try-2/)
+  assert.equal(container.querySelector('[data-nav-column="phases"]'), null)
+  assert.ok(container.querySelector('[data-pass-through="2"]'))
 
   // No per-coder Notices button exists; chain warnings are prominent above pane and routine chain notices live in Run log.
   assert.equal(
@@ -1064,26 +1415,31 @@ test("renders two-coder seed try with indented audit lanes, coder status words, 
     /Coder 1.*Chain 1 round opened\./,
   )
 
-  // Click C1 -> shows C1's round strip and indented L1/L2 under C1.
   await React.act(async () => {
     c1.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
-  const indented = container.querySelector('[data-coder-lanes="chain-1"]')
-  assert.ok(indented)
-  assert.ok(indented.querySelector('[data-audit-lane-entry="auditor-1"]'))
-  assert.ok(indented.querySelector('[data-audit-lane-entry="auditor-2"]'))
+  assert.ok(container.querySelector('[data-phase-pill="c1-r1::audit 1"]'))
+  assert.ok(container.querySelector('[data-phase-pill="c1-r1::audit 2"]'))
+  const roundClock = container.querySelector(
+    'main > div:first-child [data-round-clock="c1-r1"]',
+  )
+  assert.match(roundClock?.textContent ?? "", /^Round 1 /)
+  assert.match(roundClock?.getAttribute("title") ?? "", /chain 1/)
 
-  // Click C2 -> switches strip to C2's build 2 and shows Coder 2 prose.
   await React.act(async () => {
     c2.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
-  assert.equal(container.querySelector('[data-coder-lanes="chain-1"]'), null)
+  assert.equal(container.querySelector('[data-nav-column="phases"]'), null)
+  assert.match(
+    container.querySelector("[data-round-clock]")?.textContent ?? "",
+    /^Build /,
+  )
   assert.match(
     container.querySelector("section[data-slot-id]")?.textContent ?? "",
     /Coder 2 building fix\./,
   )
 
-  // Click Σ -> switches strip to report round and shows try report prose.
+  // The same report button remains in place.
   await React.act(async () => {
     rep.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
   })
@@ -1140,7 +1496,7 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
       roundId: "r1",
       name: "R1",
       title: "Earlier R1",
-      label: "R1",
+      label: "Round 1",
       target: "demo",
       spanLabel: "round",
       openingNote: null,
@@ -1236,7 +1592,7 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
       roundId: "r1",
       name: "R1",
       title: "Continued R1",
-      label: "R1",
+      label: "Round 1",
       target: "demo",
       spanLabel: "round",
       openingNote: null,
@@ -1349,12 +1705,7 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
     null,
   )
 
-  // Selecting L2 reveals kept audit 2; clicking it opens the linked unfinished earlier slot with kept mark and slot-kept count.
-  const l2Btn = container.querySelector('[data-audit-lane-entry="auditor-2"]')
-  assert.ok(l2Btn)
-  await React.act(async () => {
-    l2Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
-  })
+  // Both visible kept audits open directly.
   const keptAudit2Btn = container.querySelector(
     'button[data-kept-slot="r1::audit 2"]',
   )
@@ -1390,12 +1741,7 @@ test("renders restarted run with restart mark, kept audit chip opening linked ea
     "2 findings: B1 C1",
   )
 
-  // Selecting L3 and clicking kept audit 3 (no earlier log) opens KeptSlotPane fallback without slotKey and with summary in header.
-  const l3Btn = container.querySelector('[data-audit-lane-entry="auditor-3"]')
-  assert.ok(l3Btn)
-  await React.act(async () => {
-    l3Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
-  })
+  // Audit 3 has no earlier log.
   const keptAudit3Btn = container.querySelector(
     'button[data-kept-slot="r1::audit 3"]',
   )
@@ -1583,7 +1929,7 @@ test("renders ruling as phase item and reading pane with copy commands, summary 
       roundId: "r1",
       name: "R1",
       title: "Round 1",
-      label: "R1",
+      label: "Round 1",
       target: run.target,
       spanLabel: "round",
       openingNote: null,
@@ -1656,7 +2002,15 @@ test("renders ruling as phase item and reading pane with copy commands, summary 
   )
   const rulingPill = container.querySelector("button[data-ruling-pill]")
   assert.ok(rulingPill)
-  assert.equal(rulingPill.textContent?.trim(), "ruling")
+  assert.equal(rulingPill.textContent?.trim(), "waiting")
+  const runChip = container.querySelector("button[data-ruling-chip]")
+  assert.ok(runChip)
+  for (const chip of [rulingPill, runChip]) {
+    assert.equal(chip.getAttribute("aria-pressed"), "true")
+    assert.equal(chip.getAttribute("data-nav-state"), "awaiting-ruling")
+    assert.ok(chip.classList.contains("nav-live-pulse"))
+    assert.ok(chip.classList.contains("nav-selected"))
+  }
   assert.equal(rulingPill.getAttribute("data-awaiting-ruling"), "true")
 
   const pane = container.querySelector("[data-ruling-pane]")
@@ -1713,6 +2067,7 @@ test("renders ruling as phase item and reading pane with copy commands, summary 
     container.querySelector('[data-ruling-chip-target="file-app.ts-12345"]'),
     null,
   )
+  assert.equal(rulingPill.textContent, "answered")
   const answeredPane = container.querySelector("[data-ruling-pane]")
   assert.ok(answeredPane)
   assert.equal(answeredPane.getAttribute("data-ruling-status"), "answered")
@@ -2343,7 +2698,7 @@ function stopAfterRoundEvents(
       roundId: "round-1",
       name: "detail R1",
       title: "Round 1",
-      label: "R1",
+      label: "Round 1",
       target: "demo",
       spanLabel: "round",
       openingNote: null,
@@ -2630,7 +2985,7 @@ test("shows a short error beside Stop after round on failed POST without retryin
         roundId: "round-1",
         name: "detail R1",
         title: "Round 1",
-        label: "R1",
+        label: "Round 1",
         target: "demo",
         spanLabel: "round",
         openingNote: null,
@@ -2745,6 +3100,16 @@ test("in a two-file single-auditor file audit, run bar names the shown round's f
       continues: [],
     })
     emit({
+      type: "notice",
+      runId: run.runId,
+      timestamp: t0 + 9,
+      level: "section",
+      text: "File 1",
+      laneId: null,
+      roundId: null,
+      slotKey: null,
+    })
+    emit({
       runId: run.runId,
       timestamp: t0 + 10,
       type: "round-started",
@@ -2752,7 +3117,7 @@ test("in a two-file single-auditor file audit, run bar names the shown round's f
       roundId: "r1",
       name: "file 1 R1",
       title: "File 1",
-      label: "file 1 R1",
+      label: "Round 1",
       target: "file-a.ts-11111",
       spanLabel: "round",
       openingNote: null,
@@ -2805,6 +3170,16 @@ test("in a two-file single-auditor file audit, run bar names the shown round's f
       clock: clock(5_000),
     })
     emit({
+      type: "notice",
+      runId: run.runId,
+      timestamp: t0 + 29,
+      level: "section",
+      text: "File 2",
+      laneId: null,
+      roundId: null,
+      slotKey: null,
+    })
+    emit({
       runId: run.runId,
       timestamp: t0 + 30,
       type: "round-started",
@@ -2812,7 +3187,7 @@ test("in a two-file single-auditor file audit, run bar names the shown round's f
       roundId: "r2",
       name: "file 2 R1",
       title: "File 2",
-      label: "file 2 R1",
+      label: "Round 1",
       target: "file-b.ts-22222",
       spanLabel: "round",
       openingNote: null,
@@ -2875,6 +3250,14 @@ test("in a two-file single-auditor file audit, run bar names the shown round's f
   const r1Btn = container.querySelector('button[data-round-pill="r1"]')
   const r2Btn = container.querySelector('button[data-round-pill="r2"]')
   assert.ok(r1Btn && r2Btn)
+  assert.deepEqual(
+    [...container.querySelectorAll('[data-nav-column="stages"] h2')].map(
+      (node) => node.textContent,
+    ),
+    ["File 1", "File 2"],
+  )
+  assert.equal(r1Btn.textContent, "Round 1")
+  assert.equal(r2Btn.textContent, "Round 1")
   assert.equal(r1Btn.getAttribute("data-awaiting-ruling"), null)
   assert.equal(r2Btn.getAttribute("data-awaiting-ruling"), "true")
 
@@ -2993,7 +3376,7 @@ test("seed-try run-bar ruling chip names the coder and disconnected runs close o
       roundId: "c1-r1",
       name: "R1",
       title: "C1 R1",
-      label: "R1",
+      label: "Round 1",
       target: "try-demo-1",
       spanLabel: "chain 1",
       openingNote: null,
@@ -3038,7 +3421,7 @@ test("seed-try run-bar ruling chip names the coder and disconnected runs close o
       roundId: "c2-r1",
       name: "R1",
       title: "C2 R1",
-      label: "R1",
+      label: "Round 1",
       target: "try-demo-2",
       spanLabel: "chain 2",
       openingNote: null,
@@ -3080,7 +3463,7 @@ test("seed-try run-bar ruling chip names the coder and disconnected runs close o
   )
 
   // Clicking Coder 1 opens its runner step with `passed` in the header and no `Outcome:` box.
-  const c1Btn = container.querySelector('[data-coder-entry="chain-1"]')
+  const c1Btn = container.querySelector('[data-round-pill="c1-r1"]')
   assert.ok(c1Btn)
   await React.act(async () => {
     c1Btn.dispatchEvent(new window.MouseEvent("click", { bubbles: true }))
@@ -3203,7 +3586,7 @@ test("resets single-pane scroll position across equal-count phase switches and s
       roundId: "round-1",
       name: "detail R1",
       title: "Round 1",
-      label: "R1",
+      label: "Round 1",
       target: "demo",
       spanLabel: "round",
       openingNote: null,

@@ -915,7 +915,7 @@ test("run stops before settle, before ready and before close on a request withou
   })
   const fullCollector = viewerCollector((event, send) => {
     // Request stop only once the implementation audit range round starts (not during detailing or implement).
-    if (event.type === "round-started" && event.label === "S1 R1") {
+    if (event.type === "round-started" && event.label === "Audit S1") {
       send({ type: "stop-after-round" })
     }
   })
@@ -934,9 +934,9 @@ test("run stops before settle, before ready and before close on a request withou
   assert.deepEqual(
     fullStarts.map((event) => [event.label, event.stopAfter]),
     [
-      ["detail R1", true],
-      ["S1", false],
-      ["S1 R1", true],
+      ["Detail 1", true],
+      ["Step 1", false],
+      ["Audit S1", true],
     ],
   )
   const fullVisible = full.visible.join("\n")
@@ -1209,7 +1209,7 @@ test("bare plan range rerun starts at the stopped range after in-range and at th
   })
 
   const run1Collector = viewerCollector((event, send) => {
-    if (event.type === "round-started" && event.label === "S1 R1")
+    if (event.type === "round-started" && event.label === "Audit S1")
       send({ type: "stop-after-round" })
   })
   assert.equal(
@@ -1234,7 +1234,7 @@ test("bare plan range rerun starts at the stopped range after in-range and at th
 
   // Run 2: bare plan skips scope 1, opens at scope 2, stops mid-range on scope 2 -> in-range.
   const run2Collector = viewerCollector((event, send) => {
-    if (event.type === "round-started" && event.label === "S2 R1")
+    if (event.type === "round-started" && event.label === "Audit S2")
       send({ type: "stop-after-round" })
   })
   assert.equal(
@@ -1251,7 +1251,7 @@ test("bare plan range rerun starts at the stopped range after in-range and at th
     run2Collector.events
       .filter((event) => event.type === "round-started")
       .map((event) => event.label),
-    ["S2 R1"],
+    ["Audit S2"],
   )
   const afterRun2 = await readPlanRoundData(f.roundRoot, "example")
   assert.deepEqual(
@@ -1282,7 +1282,7 @@ test("bare plan range rerun starts at the stopped range after in-range and at th
     run3Collector.events
       .filter((event) => event.type === "round-started")
       .map((event) => event.label),
-    ["S2 R2", "S3 R1", "S1-3 R1"],
+    ["Audit S2 ·2", "Audit S3", "Audit S1-3"],
   )
 
   // Run 4: scope 1's after-range mark was outlived by scope 2, so a new pass starts at scope 1.
@@ -1301,7 +1301,7 @@ test("bare plan range rerun starts at the stopped range after in-range and at th
     run4Collector.events
       .filter((event) => event.type === "round-started")
       .map((event) => event.label),
-    ["S1 R2", "S2 R3", "S3 R2", "S1-3 R2"],
+    ["Audit S1 ·2", "Audit S2 ·3", "Audit S3 ·2", "Audit S1-3 ·2"],
   )
 })
 
@@ -1314,7 +1314,7 @@ test("run after a requested stop during the full range or on starting the close 
       if (
         (trigger === "full-range-round" &&
           event.type === "round-started" &&
-          event.label === "S1-3 R1") ||
+          event.label === "Audit S1-3") ||
         (trigger === "starting-close" &&
           event.type === "notice" &&
           event.text === "Run of example: starting the close.")
@@ -1372,7 +1372,7 @@ test("run after a requested stop during the full range or on starting the close 
       settledRun1.events
         .filter((event) => event.type === "round-started")
         .map((event) => event.label),
-      ["S1 R1", "S2 R1", "S3 R1", "S1-3 R1"],
+      ["Audit S1", "Audit S2", "Audit S3", "Audit S1-3"],
     )
     assert.match(
       settled.visible.join("\n"),
@@ -1405,7 +1405,7 @@ test("run after a requested stop during the full range or on starting the close 
       settledRun2.events
         .filter((event) => event.type === "round-started")
         .map((event) => event.label),
-      ["close"],
+      ["Close"],
     )
     await assert.rejects(access(join(settled.activeRoot, "example.md")), {
       code: "ENOENT",
@@ -1486,7 +1486,7 @@ test("run after a requested stop during the full range or on starting the close 
       limitedRun1.events
         .filter((event) => event.type === "round-started")
         .map((event) => event.label),
-      ["S1 R1", "S2 R1", "S3 R1", "S1-3 R1"],
+      ["Audit S1", "Audit S2", "Audit S3", "Audit S1-3"],
     )
     assert.match(
       limited.visible.join("\n"),
@@ -1519,7 +1519,7 @@ test("run after a requested stop during the full range or on starting the close 
       limitedRun2.events
         .filter((event) => event.type === "round-started")
         .map((event) => event.label),
-      ["S1-3 R2", "close"],
+      ["Audit S1-3 ·2", "Close"],
     )
     await assert.rejects(access(join(limited.activeRoot, "example.md")), {
       code: "ENOENT",
@@ -1577,7 +1577,7 @@ test("after-range mark written when a range hits maximumAutomaticRounds before a
     maximumAutomaticRounds: 1,
   }
   const run1Collector = viewerCollector((event, send) => {
-    if (event.type === "round-started" && event.label === "S1 R1")
+    if (event.type === "round-started" && event.label === "Audit S1")
       send({ type: "stop-after-round" })
   })
   assert.equal(
@@ -1608,7 +1608,7 @@ test("after-range mark written when a range hits maximumAutomaticRounds before a
     run2Collector.events
       .filter((event) => event.type === "round-started")
       .map((event) => event.label),
-    ["S2 R1", "S3 R1", "S1-3 R1"],
+    ["Audit S2", "Audit S3", "Audit S1-3"],
   )
 })
 
@@ -1688,7 +1688,7 @@ test("a request sent on Next scope or during the next scope's round preparation 
       collector.events
         .filter((event) => event.type === "round-started")
         .map((event) => event.label),
-      ["S1 R1"],
+      ["Audit S1"],
     )
     const data = await readPlanRoundData(f.roundRoot, "example")
     const scope1 = data.implementation?.find(
@@ -1759,7 +1759,7 @@ test("a request sent during post-stage preparation in run stops before opening d
     widenCollector.events
       .filter((event) => event.type === "round-started")
       .map((event) => event.label),
-    ["widen R1"],
+    ["Widen 1"],
   )
   const widenVisible = widen.visible.join("\n")
   assert.match(
@@ -1814,7 +1814,7 @@ test("a request sent during post-stage preparation in run stops before opening d
     detailCollector.events
       .filter((event) => event.type === "round-started")
       .map((event) => event.label),
-    ["detail R1"],
+    ["Detail 1"],
   )
   const detailVisible = detail.visible.join("\n")
   assert.match(
@@ -1925,7 +1925,7 @@ test("a request sent during post-stage preparation in run stops before opening d
     rangesCollector.events
       .filter((event) => event.type === "round-started")
       .map((event) => event.label),
-    ["S2"],
+    ["Step 2"],
   )
   assert.match(
     ranges.visible.join("\n"),
@@ -1999,7 +1999,7 @@ test("a request arriving during the initial implementation progress read stops r
     stoppedCollector.events
       .filter((event) => event.type === "round-started")
       .map((event) => event.label),
-    ["detail R1"],
+    ["Detail 1"],
   )
   assert.equal(
     (await stopped.prompts()).some((call) =>
@@ -2065,9 +2065,9 @@ test("a request arriving during the initial implementation progress read stops r
   let continuedReads = 0
   let readsAtStepOpen: number | null = null
   const continuedCollector = viewerCollector((event, send) => {
-    if (event.type === "round-started" && event.label === "S1") {
+    if (event.type === "round-started" && event.label === "Step 1") {
       readsAtStepOpen = continuedReads
-    } else if (event.type === "round-started" && event.label === "S1 R1") {
+    } else if (event.type === "round-started" && event.label === "Audit S1") {
       send({ type: "stop-after-round" })
     }
   })

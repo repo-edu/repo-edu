@@ -336,7 +336,6 @@ export async function seedTryBuildStage(
       const result = await buildOneSeed(
         context,
         seed,
-        seedNumber,
         call,
         runtime,
         buildOptions,
@@ -363,7 +362,6 @@ export async function seedTryBuildStage(
 async function buildOneSeed(
   context: ExecutionContext,
   seedName: string,
-  seedNumber: number | null,
   call: SeedTryBuildCall,
   runtime: AssistantRuntime,
   options: SeedTryStageOptions & {
@@ -374,7 +372,6 @@ async function buildOneSeed(
   },
 ): Promise<SeedTryResult> {
   const { settings, now, triesRoot, releases, viewer } = options
-  const labelPrefix = seedNumber === null ? "" : `seed ${seedNumber} `
   const installCopy = options.installCopy ?? installWorktreeCopy
   const multiplexer = multiplexedTerminals(options.terminal)
   const rerun = seedTryRerunCommand(seedName, call.verbose, call.plain)
@@ -465,7 +462,7 @@ async function buildOneSeed(
           name: "Seed build",
           title: `Seed build of ${seed.name}, coder ${chain.index} of ${total} (${chain.coder.assistant} ${chain.release} ${chain.coder.effort})${resumedSession === null ? "" : `, resuming session ${resumedSession}`}`,
           target: seedTryRulingTarget(seed.name, chain.index),
-          label: `${labelPrefix}build ${chain.index}`,
+          label: "Build",
           span: `build ${chain.index}`,
           phases: [
             { phase: "implement", tag: String(chain.index), ...phaseRun },
@@ -608,7 +605,6 @@ async function buildOneSeed(
                 const run = {
                   ...parallel.run,
                   target: seedTryRulingTarget(seed.name, chain.index),
-                  label: `${labelPrefix}${parallel.run.label ?? `chain ${chain.index}`}`,
                   span: `chain ${chain.index}`,
                   title: withSeedTryChainTitle(
                     parallel.run.title,
@@ -663,7 +659,6 @@ async function buildOneSeed(
               const run: typeof baseRun = {
                 ...baseRun,
                 target: seedTryRulingTarget(seed.name, chain.index),
-                label: `${labelPrefix}${baseRun.label ?? `chain ${chain.index}`}`,
                 span: `chain ${chain.index}`,
                 title: withSeedTryChainTitle(baseRun.title, chain, total),
               }
@@ -733,7 +728,7 @@ async function buildOneSeed(
           name: "Seed try report",
           title: `Seed try report of ${seed.name}`,
           target: `try-${seed.name}-report`,
-          label: `${labelPrefix}report`,
+          label: "Report",
           span: "report",
           phases: [{ phase: "try-report", ...phaseRun }],
           settings,

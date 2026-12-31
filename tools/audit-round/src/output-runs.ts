@@ -205,24 +205,26 @@ export function auditorLanesFromReports(
   }))
 }
 
-/** Short label for the viewer's round strip. */
+/** Stage label for the viewer. Each step scope counts its own rounds. */
 export function roundStripLabel(
   setup: AuditTarget & { readonly deferrals?: readonly OpenDeferral[] },
   round: number,
   phaseRound: number,
   implementationSeriesScope: string | undefined,
 ): string {
-  if ("scope" in setup) return `S${setup.scope} R${round}`
+  if ("scope" in setup) {
+    return `Audit S${setup.scope}${round === 1 ? "" : ` ·${round}`}`
+  }
   if ("plan" in setup) {
     if (chainedCall(setup)) {
       return implementationSeriesScope === undefined
-        ? "defer"
-        : `S${implementationSeriesScope} defer`
+        ? "Defer"
+        : `Defer S${implementationSeriesScope}`
     }
-    const phase = planPhase(setup.plan) === "widening" ? "widen" : "detail"
-    return `${phase} R${phaseRound}`
+    const phase = planPhase(setup.plan) === "widening" ? "Widen" : "Detail"
+    return `${phase} ${phaseRound}`
   }
-  return `R${round}`
+  return `Round ${round}`
 }
 
 /**
@@ -502,7 +504,7 @@ export async function closeRun(
     tag,
     record,
     name: "Close",
-    label: "close",
+    label: "Close",
     title: `Close of plan ${basename(plan)}`,
     target: planStem(plan),
     phases: [phase],

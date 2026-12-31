@@ -201,7 +201,7 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     roundId: "round-1",
     name: "Audit round",
     title: "Plan audit of demo",
-    label: "detail R1",
+    label: "Detail 1",
     target: "demo",
     spanLabel: "round",
     openingNote: null,
@@ -223,7 +223,7 @@ test("viewer-protocol exports fixed URL, strict schemas and zero Node built-ins,
     roundId: "round-2",
     name: "Audit round",
     title: "Plan audit of demo",
-    label: "detail R2",
+    label: "Detail 2",
     target: "demo",
     spanLabel: "round",
     openingNote: null,
@@ -610,7 +610,7 @@ test("RoundOutput classifies terminal line kinds, streams unheld vet text and un
   const roundStarted = events.find((event) => event.type === "round-started")
   assert.ok(roundStarted && roundStarted.type === "round-started")
   assert.equal(roundStarted.laneId, DEFAULT_LANE_ID)
-  assert.equal(roundStarted.label, "S1 R1")
+  assert.equal(roundStarted.label, "Audit S1")
   assert.equal(roundStarted.spanLabel, "round")
   assert.ok(roundStarted.phases.length > 0)
 
@@ -1344,13 +1344,13 @@ Needs a plan: yes. The result shape read by callers must change.
     roundStarts
       .filter((event) => event.laneId === "chain-1")
       .map((event) => event.label),
-    ["build 1", "R1", "R2"],
+    ["Build", "Round 1", "Round 2"],
   )
   assert.deepEqual(
     roundStarts
       .filter((event) => event.laneId === "chain-2")
       .map((event) => event.label),
-    ["build 2", "R1"],
+    ["Build", "Round 1"],
   )
   const slotStarts = events.filter((event) => event.type === "slot-started")
   assert.ok(
@@ -1637,7 +1637,7 @@ test("parallel multi-auditor file round emits auditor lanes, nested vetters, con
     (event) => event.type === "round-started",
   )
   assert.ok(multiRoundStarted && multiRoundStarted.type === "round-started")
-  assert.equal(multiRoundStarted.label, "R1")
+  assert.equal(multiRoundStarted.label, "Round 1")
 
   // Both auditor lanes emitted and finished before shared merge starts.
   const laneEvents = events.filter((event) => event.type === "lane-updated")
@@ -2204,7 +2204,7 @@ test("unanswered rulings in a round and in a nested deferral chain emit interrup
   assert.equal(nestedFinished.exitCode, 0)
 })
 
-test("round-started carries runner-supplied strip labels for planning, scoped implementation, implementation steps, closes and span fallbacks", async (t) => {
+test("round-started carries runner-supplied stage labels for planning, scoped implementation, implementation steps, closes and span fallbacks", async (t) => {
   const f = await fixture(t)
   const { events, sink } = validatedCollector()
   const emitter = new ViewerRunEmitter("run-labels", Date.now, sink)
@@ -2316,7 +2316,7 @@ test("round-started carries runner-supplied strip labels for planning, scoped im
     ),
   )
 
-  // 2. Implementation step carries `S<n>`.
+  // 2. Implementation step carries `Step <n>`.
   const identity = implementationIdentity(
     testFixer.fixer,
     releases,
@@ -2334,7 +2334,7 @@ test("round-started carries runner-supplied strip labels for planning, scoped im
   )
   emitRound(stepRun)
 
-  // 3. Close run carries `close`.
+  // 3. Close run carries `Close`.
   const close = await closeRun(
     "example.md",
     testContext(f.root),
@@ -2361,26 +2361,26 @@ test("round-started carries runner-supplied strip labels for planning, scoped im
     .filter((event) => event.type === "round-started")
     .map((event) => event.label)
   assert.deepEqual(labels, [
-    "widen R1",
-    "widen R2",
-    "detail R1",
-    "detail R2",
-    "S2-4 defer",
-    "defer",
-    "widen R1",
-    "S1 R1",
-    "S1-2 R1",
-    "S1-2 R2",
-    "S3-4 R1",
-    "S2",
-    "close",
+    "Widen 1",
+    "Widen 2",
+    "Detail 1",
+    "Detail 2",
+    "Defer S2-4",
+    "Defer",
+    "Widen 1",
+    "Audit S1",
+    "Audit S1-2",
+    "Audit S1-2 ·2",
+    "Audit S3-4",
+    "Step 2",
+    "Close",
     "build 1",
     "round",
   ])
 })
 
-test("file-audit run next includes selection time and both next commands label rounds by file place", async (t) => {
-  // 1. Single-auditor and multi-auditor `file-audit run next 2` prefix each round with `file <k>`.
+test("file-audit run next includes selection time and groups rounds by file while split keeps file labels", async (t) => {
+  // 1. Single-auditor and multi-auditor `file-audit run next 2` open one section per file.
   const fileAuditFixture = await roundFixture(
     t,
     "claude",
@@ -2480,7 +2480,7 @@ test("file-audit run next includes selection time and both next commands label r
     )
   assert.deepEqual(
     singleRounds.map((entry) => entry.event.label),
-    ["file 1 R1", "file 2 R1"],
+    ["Round 1", "Round 1"],
   )
   assert.notEqual(singleRounds[0].event.roundId, singleRounds[1].event.roundId)
   const singleLaneUpdates = singleFileCollector.events
@@ -2581,8 +2581,24 @@ test("file-audit run next includes selection time and both next commands label r
   )
   assert.deepEqual(
     multiRounds.map((event) => event.label),
-    ["file 1 R1", "file 2 R1"],
+    ["Round 1", "Round 1"],
   )
+  for (const { events } of [singleFileCollector, multiFileCollector]) {
+    assert.deepEqual(
+      events.flatMap((event) => {
+        if (event.type === "round-started") return [event.label]
+        if (
+          event.type === "notice" &&
+          event.level === "section" &&
+          event.roundId === null &&
+          event.laneId === null
+        )
+          return [event.text]
+        return []
+      }),
+      ["File 1", "Round 1", "File 2", "Round 1"],
+    )
+  }
   const multiLaneUpdates = multiFileCollector.events.filter(
     (event) => event.type === "lane-updated",
   )
@@ -4291,7 +4307,7 @@ for (const reopen of [false, true]) {
       events
         .filter((event) => event.type === "round-started")
         .map((event) => event.label),
-      ["widen R1", "detail R1"],
+      ["Widen 1", "Detail 1"],
     )
     if (reopen)
       assert.match(f.visible.join("\n"), /changed from detailing to widening/)

@@ -3,23 +3,21 @@ import type {
   ViewerPhase,
   ViewerWatchGrade,
 } from "@repo-edu/audit-round/viewer-protocol"
+import { formatElapsedMs } from "./format.js"
 import {
   type ChainLaneState,
   computeAuditLaneClockMs,
   computeCoderClockMs,
   computeRoundClockMs,
-  computeSlotElapsedMs,
   getRoundRulings,
   getRoundSlots,
-  getVisibleKeptSlotsForLane,
+  getRunSections,
   getVisibleKeptSlotsForRound,
-  getWaitingRulings,
   hasRoundItems,
-  hasWaitingRulingInRound,
   isChainLane,
   isChainLaneId,
   isTerminalRunStatus,
-  type KeptSlotState,
+  type LaneFacts,
   type RoundViewState,
   type RulingEntry,
   type RunViewState,
@@ -35,123 +33,82 @@ import { type AnyViewerStatus, statusLabel } from "./StatusBadge.js"
 export type NavItemUrgency =
   "awaiting-ruling" | "running" | "failed" | "stopped" | "finished"
 
-export type NavRoundItem = {
-  readonly roundId: string
-  readonly sourceRunId: string
+type Chip = {
+  readonly id: string
   readonly label: string
-  readonly title: string
+  readonly tooltip: string
   readonly selected: boolean
   readonly state: NavItemUrgency
   readonly watchGrade: ViewerWatchGrade | null
-  readonly isWaitingRuling: boolean
-  readonly folded: {
-    readonly slotId: string
-    readonly slotKey: string
-    readonly tag: string | null
-  } | null
 }
 
-export type NavPhaseItem =
-  | {
-      readonly kind: "slot"
-      readonly id: string
-      readonly slotId: string
-      readonly slotKey: string
-      readonly phase: ViewerPhase
-      readonly auditor: number | null
-      readonly label: string
-      readonly selected: boolean
-      readonly state: NavItemUrgency
-      readonly watchGrade: ViewerWatchGrade | null
-      readonly isWaitingRuling: boolean
-    }
-  | {
-      readonly kind: "kept"
-      readonly id: string
-      readonly slotId: string
-      readonly slotKey: string
-      readonly phase: "audit"
-      readonly auditor: number | null
-      readonly label: string
-      readonly reportPath: string
-      readonly selected: boolean
-      readonly state: "finished"
-      readonly watchGrade: null
-      readonly isWaitingRuling: false
-    }
-  | {
-      readonly kind: "ruling"
-      readonly id: string
-      readonly rulingId: string
-      readonly label: "ruling"
-      readonly selected: boolean
-      readonly state: NavItemUrgency
-      readonly watchGrade: null
-      readonly isWaitingRuling: boolean
-    }
+type Stage = Chip & {
+  readonly kind: "stage"
+  readonly earlier: boolean
+  readonly openInCol2: boolean
+  readonly foldedSlotId: string | null
+}
 
-export type NavPhaseRowUnit =
-  | { readonly kind: "single"; readonly item: NavPhaseItem }
-  | {
-      readonly kind: "parallel"
-      readonly phase: "vet" | "design" | "plan-design"
-      readonly items: readonly NavPhaseItem[]
-    }
-
-export type NavAuditLaneEntry = {
-  readonly kind: "auditor" | "shared"
+type Phase = ViewerPhase | "ruling"
+type PhaseChip = Chip & {
+  readonly kind: "slot" | "kept" | "ruling"
+  readonly phase: Phase
   readonly auditor: number | null
-  readonly label: string
-  readonly selected: boolean
-  readonly state: NavItemUrgency
-  readonly watchGrade: ViewerWatchGrade | null
-  readonly isWaitingRuling: boolean
-  readonly runningPhase: string | null
-  readonly tooltip: {
-    readonly name: string
-    readonly modelLine: string | null
-    readonly statusText: string | null
-    readonly clockMs: number | null
-  }
 }
 
-export type NavCoderEntry = {
-  readonly kind: "coder" | "reports"
-  readonly chainLaneId: string | null
-  readonly label: string
-  readonly selected: boolean
-  readonly disabled: boolean
-  readonly state: NavItemUrgency
-  readonly watchGrade: ViewerWatchGrade | null
-  readonly isWaitingRuling: boolean
-  readonly statusText: string | null
-  readonly runningPhase: string | null
-  readonly tooltip: {
-    readonly name: string
-    readonly modelLine: string | null
-    readonly worktreePath: string | null
-    readonly clockMs: number | null
-  }
-  readonly auditLanes: readonly NavAuditLaneEntry[]
+export type NavChip = Stage | PhaseChip
+
+type Row = {
+  readonly label: string | null
+  readonly cells: readonly (readonly NavChip[])[]
+}
+
+export type NavConnector = {
+  readonly kind: "fork" | "join"
+  readonly width: number
+  readonly centres: readonly number[]
+  readonly stretch: boolean
+}
+
+export type NavRow = {
+  readonly key: string
+  readonly label: string | null
+  readonly connector: NavConnector | null
+  readonly cells: readonly {
+    readonly key: string | undefined
+    readonly items: readonly NavChip[]
+    readonly stem: boolean
+    readonly through: boolean
+  }[]
+}
+
+export type NavStageColumn = {
+  readonly coderCount: number
+  readonly sections: readonly {
+    readonly key: string
+    readonly heading: string | null
+    readonly restart: boolean
+    readonly rows: readonly NavRow[]
+  }[]
+}
+
+export type NavPhaseGraph = {
+  readonly rows: readonly NavRow[]
+  readonly trackWidths: readonly number[]
+  readonly width: number
+  readonly contentWidth: number
+  readonly scroll: boolean
 }
 
 export type RunNavigation = {
   readonly shownItem: SelectedItem | null
   readonly shownRoundId: string | null
-  readonly shownCoderLaneId: string | null
   readonly isHeld: boolean
-  readonly isSeedTry: boolean
-  readonly hasCoderBar: boolean
-  readonly hasAuditLaneBar: boolean
-  readonly showLaneBar: boolean
-  readonly coders: readonly NavCoderEntry[]
-  readonly auditLanes: readonly NavAuditLaneEntry[]
-  readonly rounds: readonly NavRoundItem[]
-  readonly showRoundStrip: boolean
-  readonly showPhaseRow: boolean
-  readonly phaseRowUnits: readonly NavPhaseRowUnit[]
+  readonly stageColumn: NavStageColumn
+  readonly phaseGraph: NavPhaseGraph | null
   readonly shownRoundClockMs: number | null
   readonly shownRoundSpanLabel: string
+  readonly clockLabel: string
 }
 
 const URGENCY_RANK: Record<NavItemUrgency, number> = {
@@ -166,7 +123,7 @@ function moreUrgent(a: NavItemUrgency, b: NavItemUrgency): NavItemUrgency {
   return URGENCY_RANK[b] > URGENCY_RANK[a] ? b : a
 }
 
-export function laneDisplayStatus(
+function laneDisplayStatus(
   status: ViewerLaneStatus,
   runStatus: RunViewState["status"],
 ): AnyViewerStatus {
@@ -183,34 +140,8 @@ export function laneDisplayStatus(
   return status
 }
 
-function laneStatusUrgency(
-  status: AnyViewerStatus | null,
-): NavItemUrgency | null {
-  if (status === null) return null
-  switch (status) {
-    case "awaiting-ruling":
-      return "awaiting-ruling"
-    case "running":
-    case "in-progress":
-    case "building":
-    case "auditing":
-      return "running"
-    case "failed":
-    case "red-watch":
-      return "failed"
-    case "needs-ruling":
-    case "interrupted":
-    case "disconnected":
-    case "pending":
-      return "stopped"
-    case "finished":
-    case "built":
-      return "finished"
-  }
-}
-
 /** Map one slot to its urgency state (Decision 7 items 1 and 2). */
-export function slotUrgency(slot: SlotState): NavItemUrgency {
+function slotUrgency(slot: SlotState): NavItemUrgency {
   if (slot.status === "running") return "running"
   if (slot.status === "failed") return "failed"
   const watchGrade = resolveSlotWatchGrade(slot)
@@ -226,7 +157,7 @@ export function slotUrgency(slot: SlotState): NavItemUrgency {
 }
 
 /** Map one ruling entry to its urgency state (Decision 7 items 1, 2 and 4; Decision 8 item 3). */
-export function rulingUrgency(entry: RulingEntry): NavItemUrgency {
+function rulingUrgency(entry: RulingEntry): NavItemUrgency {
   switch (entry.status) {
     case "waiting":
       return "awaiting-ruling"
@@ -238,592 +169,475 @@ export function rulingUrgency(entry: RulingEntry): NavItemUrgency {
   }
 }
 
-/**
- * Lowercase phase button label (Decision 4 item 1):
- * - Runner steps (`step`) keep their plain slot key without a tag.
- * - Numbered sibling designers (`design`, `plan-design`) keep their slot key
- *   with the capability tag in brackets.
- * - Every other phase uses its lowercase phase name with its capability tag.
- */
-function formatSlotPhaseLabel(slot: SlotState): string {
-  if (slot.phase === "step") return slot.slotKey
-  const base =
-    slot.phase === "design" || slot.phase === "plan-design"
-      ? slot.slotKey
-      : slot.phase
-  const tag = slot.selection?.tag ?? null
-  return tag === null ? base : `${base} (${tag})`
+const phaseLabels: Record<Phase, string> = {
+  audit: "Audit",
+  vet: "Vet",
+  rebut: "Rebut",
+  rule: "Rule",
+  merge: "Merge",
+  ruling: "Ruling",
+  fix: "Fix",
+  watch: "Watch",
+  implement: "Impl",
+  close: "Close",
+  design: "Design",
+  "plan-design": "Design",
+  pick: "Pick",
+  "plan-pick": "Pick",
+  "try-report": "Report",
+  step: "Step",
 }
 
-/** Lowercase button label for a kept audit (without the `kept` badge). */
-function formatKeptPhaseLabel(kept: KeptSlotState): string {
-  const tag = kept.selection.tag
-  return tag === null ? kept.phase : `${kept.phase} (${tag})`
+const rulingLabels: Record<RulingEntry["status"], string> = {
+  waiting: "waiting",
+  answered: "answered",
+  "no-answer": "no answer",
+  disconnected: "stopped",
 }
 
-export function roundPillLabel(
-  round: RoundViewState | undefined,
-  roundId: string,
+function summary(...parts: (string | null | undefined)[]): string {
+  return parts.filter(Boolean).join(" · ")
+}
+
+function laneSummary(
+  name: string,
+  facts: LaneFacts | undefined,
+  status: RunViewState["status"],
+  elapsed: number | null,
+  waiting = false,
 ): string {
-  return round?.label ?? roundId
+  return summary(
+    facts?.label ?? name,
+    facts &&
+      [facts.assistant, facts.model, facts.effort].filter(Boolean).join(" "),
+    waiting
+      ? "awaiting ruling"
+      : facts && statusLabel(laneDisplayStatus(facts.status, status)),
+    facts?.worktreePath,
+    elapsed === null ? null : formatElapsedMs(elapsed),
+  )
 }
 
-function isParallelSiblingPhase(
-  phase: ViewerPhase,
-): phase is "vet" | "design" | "plan-design" {
-  return phase === "vet" || phase === "design" || phase === "plan-design"
-}
-
-function buildPhaseRowUnits(
-  items: readonly NavPhaseItem[],
-): readonly NavPhaseRowUnit[] {
-  const units: NavPhaseRowUnit[] = []
-  const consumed = new Set<number>()
-
-  for (let i = 0; i < items.length; i += 1) {
-    if (consumed.has(i)) continue
-    const item = items[i]
-    if (item.kind === "slot" && isParallelSiblingPhase(item.phase)) {
-      const siblings: NavPhaseItem[] = [item]
-      consumed.add(i)
-      for (let j = i + 1; j < items.length; j += 1) {
-        if (consumed.has(j)) continue
-        const other = items[j]
-        if (
-          other.kind === "slot" &&
-          other.phase === item.phase &&
-          other.auditor === item.auditor
-        ) {
-          siblings.push(other)
-          consumed.add(j)
-        }
-      }
-      if (siblings.length > 1) {
-        units.push({ kind: "parallel", phase: item.phase, items: siblings })
-      } else {
-        units.push({ kind: "single", item })
-      }
-    } else {
-      consumed.add(i)
-      units.push({ kind: "single", item })
-    }
-  }
-  return units
-}
-
-function distinctRoundAuditors(slots: readonly SlotState[]): readonly number[] {
-  const set = new Set<number>()
-  for (const slot of slots) {
-    if (slot.auditor !== null) set.add(slot.auditor)
-  }
-  return [...set].sort((a, b) => a - b)
-}
-
-function runningPhaseName(slots: readonly SlotState[]): string | null {
-  let latest: SlotState | null = null
-  for (const slot of slots) {
-    if (slot.status !== "running") continue
-    if (latest === null || slot.lastStartedSeq > latest.lastStartedSeq) {
-      latest = slot
-    }
-  }
-  if (latest === null) return null
-  return latest.phase === "step" ? latest.slotKey : latest.phase
-}
-
-function itemsUrgency(
-  slots: readonly SlotState[],
-  rulings: readonly RulingEntry[],
-  isWaitingRuling: boolean,
-): NavItemUrgency {
-  if (isWaitingRuling) return "awaiting-ruling"
-  let best: NavItemUrgency = "finished"
-  for (const slot of slots) {
-    best = moreUrgent(best, slotUrgency(slot))
-  }
-  for (const ruling of rulings) {
-    best = moreUrgent(best, rulingUrgency(ruling))
-  }
-  return best
-}
-
-function latestWatchGrade(
-  slots: readonly SlotState[],
-): ViewerWatchGrade | null {
-  for (let i = slots.length - 1; i >= 0; i -= 1) {
-    const grade = resolveSlotWatchGrade(slots[i])
-    if (grade !== null) return grade
-  }
-  return null
-}
-
-function buildAuditLanesForRound(
+function coderSummary(
   state: RunViewState,
-  roundId: string,
-  shownAuditor: number | null,
+  lane: ChainLaneState,
+  section: number,
   now: number,
-): readonly NavAuditLaneEntry[] {
-  const roundSlots = getRoundSlots(state, roundId)
-  const auditors = distinctRoundAuditors(roundSlots)
-  if (auditors.length < 2) return []
-
-  const roundRunStatus = resolveRoundRunStatus(state, roundId)
-  const entries: NavAuditLaneEntry[] = []
-
-  for (const auditor of auditors) {
-    const laneSlots = roundSlots.filter((slot) => slot.auditor === auditor)
-    const urgency = itemsUrgency(laneSlots, [], false)
-    const facts = state.roundLaneFactsByRound[roundId]?.[`auditor-${auditor}`]
-    const modelParts =
-      facts !== undefined
-        ? [facts.assistant, facts.model, facts.effort].filter(
-            (part): part is string => part !== null,
-          )
-        : []
-    const statusText =
-      facts !== undefined
-        ? statusLabel(laneDisplayStatus(facts.status, roundRunStatus))
-        : null
-    entries.push({
-      kind: "auditor",
-      auditor,
-      label: `L${auditor}`,
-      selected: shownAuditor === auditor,
-      state: urgency,
-      watchGrade: latestWatchGrade(laneSlots),
-      isWaitingRuling: false,
-      runningPhase: runningPhaseName(laneSlots),
-      tooltip: {
-        name: facts?.label ?? `Auditor ${auditor}`,
-        modelLine: modelParts.length > 0 ? modelParts.join(" ") : null,
-        statusText,
-        clockMs: computeAuditLaneClockMs(state, roundId, auditor, now),
-      },
-    })
-  }
-
-  const sharedSlots = roundSlots.filter((slot) => slot.auditor === null)
-  const roundRulings = getRoundRulings(state, roundId)
-  if (sharedSlots.length > 0 || roundRulings.length > 0) {
-    const isWaitingRuling = hasWaitingRulingInRound(state, roundId)
-    const urgency = itemsUrgency(sharedSlots, roundRulings, isWaitingRuling)
-    entries.push({
-      kind: "shared",
-      auditor: null,
-      label: "Σ",
-      selected: shownAuditor === null,
-      state: urgency,
-      watchGrade: latestWatchGrade(sharedSlots),
-      isWaitingRuling,
-      runningPhase: runningPhaseName(sharedSlots),
-      tooltip: {
-        name: "Shared phases",
-        modelLine: null,
-        statusText: null,
-        clockMs: computeAuditLaneClockMs(state, roundId, null, now),
-      },
-    })
-  }
-
-  return entries
+): string {
+  const waiting = state.rulings.some(
+    (entry) =>
+      entry.status === "waiting" &&
+      entry.laneId === lane.laneId &&
+      state.roundsById[entry.roundId].sectionIndex === section,
+  )
+  return laneSummary(
+    `Coder ${lane.index}`,
+    lane.factsBySection[section],
+    state.status,
+    computeCoderClockMs(state, lane.laneId, section, now),
+    waiting,
+  )
 }
 
 function buildRoundItem(
   state: RunViewState,
-  roundId: string,
-  shownRoundId: string | null,
-): NavRoundItem {
-  const round = state.roundsById[roundId]
+  round: RoundViewState,
+  selected: boolean,
+  grid: boolean,
+  coder: string | undefined,
+  now: number,
+) {
+  const { roundId, label, title, spanLabel } = round
   const slots = getRoundSlots(state, roundId)
   const rulings = getRoundRulings(state, roundId)
-  const visibleKept = getVisibleKeptSlotsForRound(state, roundId)
-  const isWaitingRuling = hasWaitingRulingInRound(state, roundId)
-  const watchGrade = resolveRoundWatchGrade(state, roundId)
-  const urgency = itemsUrgency(slots, rulings, isWaitingRuling)
   const folded =
-    round !== undefined &&
     round.phases.length === 1 &&
-    visibleKept.length === 0 &&
     slots.length === 1 &&
-    rulings.length === 0
-      ? {
-          slotId: slots[0].slotId,
-          slotKey: slots[0].slotKey,
-          tag: slots[0].selection?.tag ?? null,
-        }
-      : null
-
-  return {
-    roundId,
-    sourceRunId: round?.sourceRunId ?? state.runId,
-    label: roundPillLabel(round, roundId),
-    title: round?.title ?? roundId,
-    selected: roundId === shownRoundId,
-    state: urgency,
-    watchGrade,
-    isWaitingRuling,
-    folded,
-  }
-}
-
-function buildPhaseItemsForShownRound(
-  state: RunViewState,
-  roundId: string,
-  shownItem: SelectedItem,
-  hasAuditLaneBar: boolean,
-  shownAuditor: number | null,
-): readonly NavPhaseItem[] {
-  const roundSlots = getRoundSlots(state, roundId)
-  const roundRulings = getRoundRulings(state, roundId)
-  const toKeptNavItem = (kept: KeptSlotState): NavPhaseItem => ({
-    kind: "kept",
-    id: `kept:${kept.slotId}`,
-    slotId: kept.slotId,
-    slotKey: kept.slotKey,
-    phase: "audit",
-    auditor: kept.auditor,
-    label: formatKeptPhaseLabel(kept),
-    reportPath: kept.reportPath,
-    selected: shownItem.kind === "kept" && shownItem.slotId === kept.slotId,
-    state: "finished",
-    watchGrade: null,
-    isWaitingRuling: false,
-  })
-  const toSlotNavItem = (slot: SlotState): NavPhaseItem => ({
-    kind: "slot",
-    id: slot.slotId,
-    slotId: slot.slotId,
-    slotKey: slot.slotKey,
-    phase: slot.phase,
-    auditor: slot.auditor,
-    label: formatSlotPhaseLabel(slot),
-    selected: shownItem.kind === "slot" && shownItem.slotId === slot.slotId,
-    state: slotUrgency(slot),
-    watchGrade: resolveSlotWatchGrade(slot),
-    isWaitingRuling: false,
-  })
-  const toRulingNavItem = (ruling: RulingEntry): NavPhaseItem => ({
-    kind: "ruling",
-    id: ruling.id,
-    rulingId: ruling.id,
-    label: "ruling",
-    selected: shownItem.kind === "ruling" && shownItem.rulingId === ruling.id,
-    state: rulingUrgency(ruling),
-    watchGrade: null,
-    isWaitingRuling: ruling.status === "waiting",
-  })
-
-  const interleave = (
-    slots: readonly SlotState[],
-    rulings: readonly RulingEntry[],
-  ): readonly NavPhaseItem[] => {
-    const tagged: Array<{
-      readonly seq: number
-      readonly item: NavPhaseItem
-    }> = [
-      ...slots.map((slot) => ({
-        seq: slot.startedSeq,
-        item: toSlotNavItem(slot),
-      })),
-      ...rulings.map((ruling) => ({
-        seq: ruling.seq,
-        item: toRulingNavItem(ruling),
-      })),
-    ]
-    tagged.sort((a, b) => a.seq - b.seq)
-    return tagged.map((entry) => entry.item)
-  }
-
-  if (hasAuditLaneBar) {
-    const laneKept = getVisibleKeptSlotsForLane(state, roundId, shownAuditor)
-    const laneSlots = roundSlots.filter((slot) => slot.auditor === shownAuditor)
-    const laneRulings = shownAuditor === null ? roundRulings : []
-    return [
-      ...laneKept.map(toKeptNavItem),
-      ...interleave(laneSlots, laneRulings),
-    ]
-  }
-
-  // One lane or none (Decision 3 item 2): the lone auditor lane's kept and live
-  // phases come first, followed by any shared phases and rulings in event order.
-  const auditors = distinctRoundAuditors(roundSlots)
-  if (auditors.length === 1) {
-    const onlyAuditor = auditors[0]
-    const laneKept = getVisibleKeptSlotsForLane(state, roundId, onlyAuditor)
-    const laneSlots = roundSlots.filter((slot) => slot.auditor === onlyAuditor)
-    const sharedSlots = roundSlots.filter((slot) => slot.auditor === null)
-    return [
-      ...laneKept.map(toKeptNavItem),
-      ...laneSlots.map(toSlotNavItem),
-      ...interleave(sharedSlots, roundRulings),
-    ]
-  }
-
-  const kept = getVisibleKeptSlotsForRound(state, roundId)
-  return [...kept.map(toKeptNavItem), ...interleave(roundSlots, roundRulings)]
-}
-
-function buildCoderEntry(
-  state: RunViewState,
-  lane: ChainLaneState,
-  shownCoderLaneId: string | null,
-  shownRoundAuditLanes: readonly NavAuditLaneEntry[],
-  now: number,
-): NavCoderEntry {
-  const coderRounds = state.roundOrder.filter((roundId) => {
-    const round = state.roundsById[roundId]
-    return (
-      round !== undefined &&
-      round.laneId === lane.laneId &&
-      hasRoundItems(state, roundId)
-    )
-  })
-  const allCoderSlots: SlotState[] = []
-  const currentCoderSlots: SlotState[] = []
-  const coderRulings: RulingEntry[] = []
-  for (const roundId of coderRounds) {
-    for (const slot of getRoundSlots(state, roundId)) {
-      allCoderSlots.push(slot)
-      if (slot.sourceRunId === state.runId) currentCoderSlots.push(slot)
-    }
-    coderRulings.push(...getRoundRulings(state, roundId))
-  }
-  const slotsForState =
-    currentCoderSlots.length > 0 ? currentCoderSlots : allCoderSlots
-
-  const isWaitingRuling = getWaitingRulings(state).some(
-    (entry) => entry.laneId === lane.laneId,
-  )
-  const displayStatus: AnyViewerStatus | null = isWaitingRuling
-    ? "awaiting-ruling"
-    : lane.status !== null
-      ? laneDisplayStatus(lane.status, state.status)
-      : null
-  const statusText = displayStatus !== null ? statusLabel(displayStatus) : null
-
-  let urgency: NavItemUrgency
-  if (slotsForState.length > 0 || coderRulings.length > 0) {
-    urgency = itemsUrgency(slotsForState, coderRulings, isWaitingRuling)
-    const laneOwnUrgency = laneStatusUrgency(displayStatus)
-    if (laneOwnUrgency !== null) {
-      urgency = moreUrgent(urgency, laneOwnUrgency)
-    }
-  } else {
-    urgency = laneStatusUrgency(displayStatus) ?? "stopped"
-  }
-
-  const watchGrade =
-    displayStatus === "red-watch" ? "red" : latestWatchGrade(slotsForState)
-
-  const modelParts = [lane.assistant, lane.model, lane.effort].filter(
-    (part): part is string => part !== null,
-  )
-  const selected = shownCoderLaneId === lane.laneId
-
-  return {
-    kind: "coder",
-    chainLaneId: lane.laneId,
-    label: `C${lane.index}`,
+    rulings.length === 0 &&
+    getVisibleKeptSlotsForRound(state, roundId).length === 0
+  const watchGrade = resolveRoundWatchGrade(state, roundId)
+  const elapsed = computeRoundClockMs(state, roundId, now)
+  let urgency: NavItemUrgency = "finished"
+  for (const slot of slots) urgency = moreUrgent(urgency, slotUrgency(slot))
+  for (const ruling of rulings)
+    urgency = moreUrgent(urgency, rulingUrgency(ruling))
+  const item: Stage = {
+    kind: "stage",
+    id: roundId,
+    earlier: round.sourceRunId !== state.runId,
     selected,
-    disabled: coderRounds.length === 0,
     state: urgency,
     watchGrade,
-    isWaitingRuling,
-    statusText,
-    runningPhase: null,
-    tooltip: {
-      name: lane.label,
-      modelLine: modelParts.length > 0 ? modelParts.join(" ") : null,
-      worktreePath: lane.worktreePath,
-      clockMs: computeCoderClockMs(state, lane.laneId, now),
-    },
-    auditLanes: selected ? shownRoundAuditLanes : [],
+    openInCol2: !grid || !folded,
+    foldedSlotId: grid && folded ? slots[0].slotId : null,
+    label: !grid ? label : folded ? (slots[0].selection?.tag ?? label) : "›",
+    tooltip: summary(
+      label,
+      title,
+      elapsed === null ? null : `${spanLabel} ${formatElapsedMs(elapsed)}`,
+      watchGrade && `watch ${watchGrade}`,
+      coder,
+    ),
+  }
+  return { round, item, folded }
+}
+
+type RoundItem = ReturnType<typeof buildRoundItem>
+
+function stageRows(
+  stages: readonly RoundItem[],
+  lanes: readonly ChainLaneState[],
+): Row[] {
+  if (lanes.length < 2) {
+    return stages.map(({ item }) => ({ label: null, cells: [[item]] }))
+  }
+  // Round IDs count the whole run. Only the displayed round number orders
+  // one coder's rounds against those of a faster or slower coder.
+  const rows = new Map<string, Stage[][]>()
+  const reports: Row[] = []
+  for (const { round, item } of stages) {
+    const index = lanes.findIndex((lane) => lane.laneId === round.laneId)
+    if (index < 0) {
+      reports.push({ label: round.label, cells: [[item]] })
+      continue
+    }
+    const cells = rows.get(round.label) ?? lanes.map((): Stage[] => [])
+    cells[index].push(item)
+    rows.set(round.label, cells)
+  }
+  const position = (label: string) =>
+    label === "Build" ? 0 : Number(label.slice("Round ".length))
+  return [
+    ...[...rows]
+      .sort(([a], [b]) => position(a) - position(b))
+      .map(([label, cells]) => ({ label, cells })),
+    ...reports,
+  ]
+}
+
+function buildStages(
+  state: RunViewState,
+  shownRoundId: string | null,
+  now: number,
+) {
+  const lanes = state.laneOrder
+    .map((id) => state.lanesById[id])
+    .filter(isChainLane)
+  const headings = getRunSections(state)
+  const groups: RoundItem[][] = []
+  let shown: RoundItem | undefined
+  for (const id of state.roundOrder) {
+    if (!hasRoundItems(state, id)) continue
+    const round = state.roundsById[id]
+    const lane =
+      round.laneId === null ? undefined : state.lanesById[round.laneId]
+    const coder =
+      lane?.kind === "chain"
+        ? coderSummary(state, lane, round.sectionIndex, now)
+        : undefined
+    const stage = buildRoundItem(
+      state,
+      round,
+      id === shownRoundId,
+      lanes.length >= 2,
+      coder,
+      now,
+    )
+    if (stage.item.selected) shown = stage
+    const group = groups.at(-1)
+    if (
+      group &&
+      group[0].round.sourceRunId === round.sourceRunId &&
+      group[0].round.sectionIndex === round.sectionIndex
+    )
+      group.push(stage)
+    else groups.push([stage])
+  }
+
+  const sections = groups.map((group, index) => {
+    const previous = groups[index - 1]?.[0].round
+    const { roundId, sourceRunId, sectionIndex } = group[0].round
+    return {
+      key: roundId,
+      heading:
+        previous?.sectionIndex === sectionIndex
+          ? null
+          : (headings[sectionIndex]?.text ?? null),
+      restart: previous !== undefined && previous.sourceRunId !== sourceRunId,
+      rows: connectRows(
+        stageRows(group, lanes),
+        lanes.map(() => 44),
+      ),
+    }
+  })
+  return { stageColumn: { coderCount: lanes.length, sections }, shown }
+}
+
+function phaseRows(
+  state: RunViewState,
+  stage: RoundItem,
+  shown: SelectedItem,
+  now: number,
+): Row[] {
+  const { roundId } = stage.round
+  const slots = getRoundSlots(state, roundId)
+  const auditors = [
+    ...new Set(
+      slots.flatMap((slot) => (slot.auditor === null ? [] : [slot.auditor])),
+    ),
+  ].sort((a, b) => a - b)
+  const lane = (auditor: number | null) => {
+    const facts =
+      auditor === null
+        ? undefined
+        : state.roundLaneFactsByRound[roundId]?.[`auditor-${auditor}`]
+    return laneSummary(
+      auditor === null
+        ? auditors.length
+          ? "Shared phases"
+          : ""
+        : `Auditor ${auditor}`,
+      facts,
+      resolveRoundRunStatus(state, roundId),
+      computeAuditLaneClockMs(state, roundId, auditor, now),
+    )
+  }
+  const kept = getVisibleKeptSlotsForRound(state, roundId).map(
+    (slot): PhaseChip => ({
+      kind: "kept",
+      id: slot.slotId,
+      phase: "audit",
+      auditor: slot.auditor,
+      label: slot.selection.tag ?? "audit",
+      tooltip: summary(
+        "Audit",
+        slot.selection.tag,
+        `Kept from an earlier run (${slot.reportPath})`,
+        lane(slot.auditor),
+      ),
+      selected: shown.kind === "kept" && shown.slotId === slot.slotId,
+      state: "finished",
+      watchGrade: null,
+    }),
+  )
+  const live = slots.map((slot): PhaseChip & { seq: number } => {
+    const { phase, selection, slotKey, auditor } = slot
+    const tag = selection?.tag ?? phase
+    const label =
+      phase === "step"
+        ? slotKey
+        : phase === "design" || phase === "plan-design"
+          ? `#${slotKey.slice(phase.length + 1)} ${tag}`
+          : tag
+    const watchGrade = resolveSlotWatchGrade(slot)
+    return {
+      seq: slot.startedSeq,
+      kind: "slot",
+      id: slot.slotId,
+      phase,
+      auditor,
+      label,
+      tooltip: summary(
+        phaseLabels[phase],
+        label,
+        statusLabel(slot.status),
+        watchGrade,
+        lane(auditor),
+      ),
+      selected: shown.kind === "slot" && shown.slotId === slot.slotId,
+      state: slotUrgency(slot),
+      watchGrade,
+    }
+  })
+  const rulings = getRoundRulings(state, roundId).map(
+    (entry): PhaseChip & { seq: number } => ({
+      seq: entry.seq,
+      kind: "ruling",
+      id: entry.id,
+      phase: "ruling",
+      auditor: null,
+      label: rulingLabels[entry.status],
+      tooltip: summary(
+        "Ruling",
+        rulingLabels[entry.status],
+        entry.ruling.title,
+        lane(null),
+      ),
+      selected: shown.kind === "ruling" && shown.rulingId === entry.id,
+      state: rulingUrgency(entry),
+      watchGrade: null,
+    }),
+  )
+
+  // Parallel reviews can arrive out of order. Shared work, including
+  // repeated rulings and runner steps, follows the order it first appeared.
+  const items = [
+    ...kept,
+    ...[...live, ...rulings].sort((a, b) => a.seq - b.seq),
+  ]
+  const rows: Row[] = []
+  for (const phase of ["audit", "vet", "rebut", "rule"] as const) {
+    const cells = auditors.map((auditor) =>
+      items.filter((item) => item.phase === phase && item.auditor === auditor),
+    )
+    if (cells.some((cell) => cell.length))
+      rows.push({ label: stage.folded ? null : phaseLabels[phase], cells })
+  }
+  const siblings = new Map<Phase, PhaseChip[]>()
+  for (const item of items) {
+    if (item.auditor !== null) continue
+    const group = siblings.get(item.phase)
+    if (group) {
+      group.push(item)
+      continue
+    }
+    const cell = [item]
+    if (
+      item.phase === "vet" ||
+      item.phase === "design" ||
+      item.phase === "plan-design"
+    ) {
+      siblings.set(item.phase, cell)
+    }
+    rows.push({
+      label: stage.folded ? null : phaseLabels[item.phase],
+      cells: [cell],
+    })
+  }
+  return rows
+}
+
+export const phaseLabelWidth = 56
+export const trackGap = 6
+
+export function siblingWidth(chips: readonly NavChip[]): number {
+  const first = chips[0]
+  return first.kind !== "stage" && first.phase === "vet" ? 40 : 56
+}
+
+function phaseGraph(rows: readonly Row[]): NavPhaseGraph {
+  const count = Math.max(1, ...rows.map((row) => row.cells.length))
+  const trackWidths = Array<number>(count).fill(58)
+  for (const row of rows) {
+    row.cells.forEach((items, i) => {
+      if (items.length < 2) return
+      const required =
+        items.length * siblingWidth(items) + (items.length - 1) * 2 + 6
+      trackWidths[i] = Math.max(trackWidths[i], required)
+    })
+  }
+  // Each track takes half the gap on either side. The outer halves
+  // overlap the label gap and end padding, leaving only internal gaps.
+  const pitches = trackWidths.map((width) => width + trackGap)
+  const required = phaseLabelWidth + 8 + pitches.reduce((a, b) => a + b, 0)
+  return {
+    rows: connectRows(rows, pitches),
+    trackWidths,
+    width: Math.min(400, Math.max(196, required)),
+    contentWidth: required,
+    scroll: required > 400,
   }
 }
 
-/**
- * Pure navigation projection from events and the one selection: builds the
- * round strip, the two-level lane bar and the phase row without storing them.
- */
+function bracket(
+  kind: "join" | "fork",
+  widths: readonly number[],
+  active?: readonly boolean[],
+): NavConnector {
+  const centres: number[] = []
+  let width = 0
+  for (const [index, pitch] of widths.entries()) {
+    if (!active || active[index]) centres.push(width + pitch / 2)
+    width += pitch
+  }
+  return { kind, centres, width, stretch: active !== undefined }
+}
+
+function connectRows(
+  rows: readonly Row[],
+  pitches: readonly number[],
+): NavRow[] {
+  // A track ends at its last chip unless a later row joins the branches.
+  // Empty cells above the first chip never acquire a stem.
+  const first = pitches.map((_, i) =>
+    rows.findIndex((row) => row.cells.length > 1 && row.cells[i].length > 0),
+  )
+  const last = pitches.map((_, i) =>
+    rows.findLastIndex(
+      (row) => row.cells.length === 1 || row.cells[i].length > 0,
+    ),
+  )
+  return rows.map(({ label, cells }, index) => {
+    const previous = rows[index - 1]
+    let connector: NavConnector | null = null
+    if (previous && cells.length === 1) {
+      if (previous.cells.length > 1) {
+        connector = bracket(
+          "join",
+          pitches,
+          first.map((start) => start >= 0),
+        )
+      } else {
+        const before = previous.cells[0]
+        const after = cells[0]
+        const group = before.length > 1 ? before : after
+        if (group.length > 1) {
+          connector = bracket(
+            group === before ? "join" : "fork",
+            group.map(() => siblingWidth(group) + 2),
+          )
+        }
+      }
+    }
+    return {
+      key: cells.flat()[0].id,
+      label,
+      connector,
+      cells: cells.map((items, i) => {
+        const stem =
+          connector === null &&
+          (cells.length === 1
+            ? index > 0
+            : first[i] >= 0 && first[i] < index && last[i] >= index)
+        const key = items[0]?.id ?? rows[first[i]]?.cells[i][0].id
+        return { key, items, stem, through: stem && items.length === 0 }
+      }),
+    }
+  })
+}
+
+/** Both columns are views of the same selection, including during replay. */
 export function buildRunNavigation(
   state: RunViewState,
   now: number,
 ): RunNavigation {
   const shownItem = resolveShownItem(state)
-  const shownSlot =
-    shownItem?.kind === "slot"
-      ? (state.slotsById[shownItem.slotId] ?? null)
-      : null
-  const shownKept =
-    shownItem?.kind === "kept"
-      ? (state.keptSlotsById[shownItem.slotId] ?? null)
-      : null
-  const shownRuling =
-    shownItem?.kind === "ruling"
-      ? (state.rulings.find((r) => r.id === shownItem.rulingId) ?? null)
-      : null
   const shownRoundId =
-    shownSlot?.roundId ?? shownKept?.roundId ?? shownRuling?.roundId ?? null
-  const shownAuditor =
-    shownSlot !== null
-      ? shownSlot.auditor
-      : shownKept !== null
-        ? shownKept.auditor
-        : null
-  const shownRound =
-    shownRoundId !== null ? (state.roundsById[shownRoundId] ?? null) : null
-
-  const chainLanes = state.laneOrder
-    .map((id) => state.lanesById[id])
-    .filter(
-      (lane): lane is ChainLaneState => lane !== undefined && isChainLane(lane),
-    )
-  const isSeedTry =
-    state.commandKind === "file-audit-build" || chainLanes.length > 0
-  const hasCoderBar = chainLanes.length >= 2
-
-  const shownCoderLaneId =
-    hasCoderBar &&
-    shownRound !== null &&
-    shownRound.laneId !== null &&
-    isChainLaneId(state, shownRound.laneId)
-      ? shownRound.laneId
-      : null
-
-  const shownRoundAuditLanes =
-    shownRoundId !== null
-      ? buildAuditLanesForRound(state, shownRoundId, shownAuditor, now)
-      : []
-  const hasAuditLaneBar = shownRoundAuditLanes.length >= 2
-
-  // Non-chain rounds (try-report rounds in a seed try).
-  const reportRoundIds = state.roundOrder.filter((roundId) => {
-    const round = state.roundsById[roundId]
-    if (round === undefined) return false
-    if (!hasRoundItems(state, roundId)) return false
-    return round.laneId === null || !isChainLaneId(state, round.laneId)
-  })
-
-  const coders: NavCoderEntry[] = []
-  if (hasCoderBar) {
-    for (const chainLane of chainLanes) {
-      coders.push(
-        buildCoderEntry(
-          state,
-          chainLane,
-          shownCoderLaneId,
-          shownRoundAuditLanes,
-          now,
-        ),
-      )
-    }
-    if (reportRoundIds.length > 0) {
-      const reportSlots: SlotState[] = []
-      const reportRulings: RulingEntry[] = []
-      for (const roundId of reportRoundIds) {
-        reportSlots.push(...getRoundSlots(state, roundId))
-        reportRulings.push(...getRoundRulings(state, roundId))
-      }
-      const reportSelected = shownRound !== null && shownCoderLaneId === null
-      const reportWaiting = reportRoundIds.some((id) =>
-        hasWaitingRulingInRound(state, id),
-      )
-      const reportClockMs = reportSlots.reduce(
-        (total, slot) =>
-          total +
-          (state.replayed
-            ? computeSlotElapsedMs(state, slot, now)
-            : slot.clock.slotMs),
-        0,
-      )
-      coders.push({
-        kind: "reports",
-        chainLaneId: null,
-        label: "Σ",
-        selected: reportSelected,
-        disabled: false,
-        state: itemsUrgency(reportSlots, reportRulings, reportWaiting),
-        watchGrade: latestWatchGrade(reportSlots),
-        isWaitingRuling: reportWaiting,
-        statusText: null,
-        runningPhase: runningPhaseName(reportSlots),
-        tooltip: {
-          name: reportRoundIds.length > 1 ? "Try reports" : "Try report",
-          modelLine: null,
-          worktreePath: null,
-          clockMs: reportClockMs,
-        },
-        auditLanes: [],
-      })
-    }
-  }
-
-  // Visible rounds for the round strip.
-  let visibleRoundIds: readonly string[]
-  if (hasCoderBar) {
-    if (shownCoderLaneId !== null) {
-      visibleRoundIds = state.roundOrder.filter((roundId) => {
-        const round = state.roundsById[roundId]
-        return (
-          round !== undefined &&
-          round.laneId === shownCoderLaneId &&
-          hasRoundItems(state, roundId)
-        )
-      })
-    } else if (shownRound !== null) {
-      visibleRoundIds = reportRoundIds
-    } else {
-      visibleRoundIds = []
-    }
-  } else {
-    visibleRoundIds = state.roundOrder.filter((roundId) =>
-      hasRoundItems(state, roundId),
-    )
-  }
-
-  const rounds = visibleRoundIds.map((roundId) =>
-    buildRoundItem(state, roundId, shownRoundId),
-  )
-  const selectedRoundItem =
-    shownRoundId !== null
-      ? (rounds.find((item) => item.roundId === shownRoundId) ?? null)
-      : null
-  const isSelectedRoundFolded =
-    selectedRoundItem?.folded !== null &&
-    selectedRoundItem?.folded !== undefined
-
-  const phaseItems =
-    shownRoundId !== null && shownItem !== null && !isSelectedRoundFolded
-      ? buildPhaseItemsForShownRound(
-          state,
-          shownRoundId,
-          shownItem,
-          hasAuditLaneBar,
-          shownAuditor,
-        )
-      : []
-  const phaseRowUnits = buildPhaseRowUnits(phaseItems)
-
-  const shownRoundClockMs =
-    shownRoundId !== null ? computeRoundClockMs(state, shownRoundId, now) : null
-  const shownRoundSpanLabel = shownRound?.spanLabel ?? "round"
-
+    shownItem?.kind === "slot"
+      ? state.slotsById[shownItem.slotId].roundId
+      : shownItem?.kind === "kept"
+        ? state.keptSlotsById[shownItem.slotId].roundId
+        : (state.rulings.find((entry) => entry.id === shownItem?.rulingId)
+            ?.roundId ?? null)
+  const { stageColumn, shown } = buildStages(state, shownRoundId, now)
+  const spanLabel = shown?.round.spanLabel ?? "round"
   return {
     shownItem,
     shownRoundId,
-    shownCoderLaneId,
     isHeld: state.selection.mode === "held",
-    isSeedTry,
-    hasCoderBar,
-    hasAuditLaneBar,
-    showLaneBar: hasCoderBar || hasAuditLaneBar,
-    coders,
-    auditLanes: hasCoderBar ? [] : shownRoundAuditLanes,
-    rounds,
-    showRoundStrip: rounds.length > 0,
-    showPhaseRow: phaseRowUnits.length > 0,
-    phaseRowUnits,
-    shownRoundClockMs,
-    shownRoundSpanLabel,
+    stageColumn,
+    phaseGraph:
+      shown && shownItem && shown.item.openInCol2
+        ? phaseGraph(phaseRows(state, shown, shownItem, now))
+        : null,
+    shownRoundClockMs:
+      shownRoundId === null
+        ? null
+        : computeRoundClockMs(state, shownRoundId, now),
+    shownRoundSpanLabel: spanLabel,
+    clockLabel:
+      shown && isChainLaneId(state, shown.round.laneId)
+        ? shown.round.label
+        : spanLabel,
   }
 }

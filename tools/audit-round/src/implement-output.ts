@@ -54,7 +54,7 @@ export function implementationRun(
   return {
     ruling: join(roundRoot, stepRulingFilename(stem, step, identity.tag)),
     name: "Implementation",
-    label: `S${step}`,
+    label: `Step ${step}`,
     target: stem,
     title: `Implementation of ${basename(plan)}, step ${step}${resumedSession === null ? "" : `, resuming session ${resumedSession}`}`,
     phases: [{ phase: "implement", ...identity.phaseRun }],

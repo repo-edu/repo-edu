@@ -391,7 +391,7 @@ test("run --fast keeps all designers and takes the picker's widening plan throug
     events
       .filter((event) => event.type === "round-started")
       .map((event) => event.label),
-    ["init", "widen R1", "detail R1", "S1", "S1 R1", "close"],
+    ["init", "Widen 1", "Detail 1", "Step 1", "Audit S1", "Close"],
   )
   assert.equal(
     events.filter((event) => event.type === "run-finished").length,

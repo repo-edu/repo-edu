@@ -22,14 +22,14 @@ import {
   viewerRunStopAfterRoundApiPath,
 } from "../api-protocol.js"
 import { formatDurationMs, formatElapsedMs } from "./format.js"
-import { LaneBar } from "./LaneBar.js"
-import { RoundPhaseStrip } from "./LaneColumn.js"
 import { MarkdownContent } from "./MarkdownContent.js"
 import { buildRunNavigation } from "./navigation.js"
+import { PhaseGraphColumn } from "./PhaseGraphColumn.js"
 import { RulingPane } from "./RulingPane.js"
 import {
   computeSlotElapsedMs,
   createInitialRunState,
+  getRunSections,
   getWaitingRulings,
   isChainLaneId,
   isSlotAutoFollow,
@@ -46,6 +46,7 @@ import {
   runViewReducer,
 } from "./run-reducer.js"
 import { KeptSlotPane, SlotPane } from "./SlotPane.js"
+import { StageColumn } from "./StageColumn.js"
 import { StatusBadge, WatchGradeBadge } from "./StatusBadge.js"
 
 function noticeDisplay(
@@ -234,12 +235,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
   // The switcher identifies a batch by its first seed. Each run-wide section
   // names the seed that actually started, even if it stopped before a round.
   const runHeading = isSeedBuild
-    ? (state.runNotices.findLast(
-        (notice) =>
-          notice.level === "section" &&
-          notice.laneId === null &&
-          notice.roundId === null,
-      )?.text ?? state.title)
+    ? (getRunSections(state).at(-1)?.text ?? state.title)
     : state.title
   const targetChipText =
     defaultRoundFacts?.label ??
@@ -351,15 +347,6 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
     )
   }
 
-  const renderWorkspace = () => (
-    <div className="flex min-h-0 flex-1 overflow-hidden">
-      <LaneBar navigation={navigation} dispatch={dispatch} />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {renderReadingPane()}
-      </div>
-    </div>
-  )
-
   return (
     <main
       aria-label={`Run ${runHeading}`}
@@ -373,19 +360,12 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
           shownRoundHasWaitingRuling ? "bg-warning-muted/40" : "bg-muted/30",
         )}
       >
-        <div
-          className={cn(
-            "flex min-w-0 items-center gap-2",
-            isSeedBuild
-              ? "flex-auto flex-wrap"
-              : "flex-1 overflow-x-auto scrollbar-none",
-          )}
-        >
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto scrollbar-none">
           <h1
             title={state.command.length > 0 ? state.command : undefined}
             className={cn(
               "min-w-0 font-semibold text-foreground",
-              isSeedBuild ? "[overflow-wrap:anywhere]" : "truncate",
+              isSeedBuild ? "shrink-0 max-w-full wrap-anywhere" : "truncate",
             )}
           >
             {runHeading}
@@ -409,7 +389,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
             </span>
           )}
 
-          <div className="ml-auto flex shrink-0 items-center gap-3 whitespace-nowrap text-[11px] text-muted-foreground">
+          <div className="ml-auto flex min-h-6 shrink-0 items-center gap-3 whitespace-nowrap text-[11px] text-muted-foreground">
             {navigation.isHeld && (
               <Button
                 type="button"
@@ -450,6 +430,16 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
                 >
                   Stop after round
                 </Button>
+              </span>
+            )}
+            {shownRoundId !== null && navigation.shownRoundClockMs !== null && (
+              <span
+                data-round-clock={shownRoundId}
+                title={`Round assistant time · ${navigation.shownRoundSpanLabel}`}
+                className="font-mono font-medium text-foreground"
+              >
+                {navigation.clockLabel}{" "}
+                {formatElapsedMs(navigation.shownRoundClockMs)}
               </span>
             )}
             <span
@@ -502,6 +492,7 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
                   type="button"
                   aria-pressed={chipSelected}
                   data-ruling-chip={entry.id}
+                  data-nav-state="awaiting-ruling"
                   data-ruling-chip-target={entry.ruling.target}
                   title={`Open waiting ruling for ${entry.ruling.title} (${entry.ruling.target})`}
                   onClick={() =>
@@ -511,14 +502,10 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
                     })
                   }
                   className={cn(
-                    "inline-flex shrink-0 items-center gap-1.5 rounded-full border border-warning/50 bg-warning-muted px-2 py-0.5 text-[11px] font-medium text-warning transition-colors hover:bg-warning-muted/80",
-                    chipSelected && "ring-1 ring-warning",
+                    "nav-lifted-chip nav-tone-ruling nav-live-pulse inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium text-foreground",
+                    chipSelected && "nav-selected",
                   )}
                 >
-                  <span
-                    aria-hidden="true"
-                    className="size-1.5 shrink-0 animate-pulse rounded-full bg-warning"
-                  />
                   <span>
                     {coderLabel !== null ? `ruling · ${coderLabel}` : "ruling"}
                   </span>
@@ -529,119 +516,102 @@ export function RunView({ runId, initialSummary, now }: RunViewProps) {
         )}
       </div>
 
-      {/* Stream error notice */}
-      {state.streamError !== null && (
-        <div className="shrink-0 border-b px-3 py-2">
-          <Alert variant="destructive">
-            <AlertCircle className="size-4" />
-            <AlertTitle>Unable to load run</AlertTitle>
-            <AlertDescription>{state.streamError}</AlertDescription>
-          </Alert>
-        </div>
-      )}
-
-      {/* Round strip and phase row */}
-      {(navigation.showRoundStrip || navigation.showPhaseRow) && (
-        <RoundPhaseStrip
-          ariaLabel={`Round history for ${state.title}`}
-          runId={state.runId}
-          rounds={navigation.rounds}
-          phaseRowUnits={navigation.phaseRowUnits}
-          showPhaseRow={navigation.showPhaseRow}
-          onSelectRound={(id) =>
-            dispatch({ type: "select-round", roundId: id })
-          }
-          onSelectItem={(item) => dispatch({ type: "select-item", item })}
-          trailing={
-            shownRoundId !== null && navigation.shownRoundClockMs !== null ? (
-              <span
-                data-round-clock={shownRoundId}
-                title="Round assistant time"
-                className="whitespace-nowrap font-mono text-[11px] font-medium text-foreground"
-              >
-                {navigation.shownRoundSpanLabel}{" "}
-                {formatElapsedMs(navigation.shownRoundClockMs)}
-              </span>
-            ) : undefined
-          }
-        />
-      )}
-
-      {/* Prominent notices or the complete run log */}
-      {visibleNotices.length > 0 && (
-        <section
-          aria-label="Run notices"
-          className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden sm:flex-row">
+        <StageColumn column={navigation.stageColumn} dispatch={dispatch} />
+        {navigation.phaseGraph && (
+          <PhaseGraphColumn graph={navigation.phaseGraph} dispatch={dispatch} />
+        )}
+        <div
+          data-pane-column="true"
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
         >
-          {visibleNotices.map(({ notice, isRedWatch }) => {
-            const coderLabel =
-              notice.laneId !== null && isChainLaneId(state, notice.laneId)
-                ? resolveLaneIdentityForRound(
-                    state,
-                    notice.laneId,
-                    notice.roundId,
-                  ).label
-                : null
-            return (
-              <div
-                key={notice.id}
-                data-red-watch-notice={isRedWatch ? "true" : undefined}
-                className={cn(
-                  "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
-                  isRedWatch
-                    ? "border-destructive/45 bg-destructive/10 text-foreground"
-                    : notice.level === "warning" ||
-                        notice.text.includes("Direct fix landed:")
-                      ? "border-warning/40 bg-warning-muted/50 text-foreground"
-                      : "border-border bg-card text-foreground",
-                )}
-              >
-                {notice.level === "warning" ? (
-                  <AlertTriangle
-                    className={cn(
-                      "mt-0.5 size-3.5 shrink-0",
-                      isRedWatch ? "text-destructive" : "text-warning",
-                    )}
-                  />
-                ) : (
-                  <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                )}
-                {coderLabel !== null && (
-                  <span
-                    data-notice-coder={notice.laneId ?? undefined}
-                    className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted-foreground"
-                  >
-                    {coderLabel}
-                  </span>
-                )}
-                <span className="whitespace-pre-wrap">{notice.text}</span>
-              </div>
-            )
-          })}
-        </section>
-      )}
-
-      {/* Standalone reports without a slot (fallback) */}
-      {state.standaloneReports.length > 0 && (
-        <section
-          aria-label="Run reports"
-          className="flex max-h-60 shrink-0 flex-col gap-2 overflow-y-auto border-b bg-card px-3 py-2"
-        >
-          {state.standaloneReports.map((report) => (
-            <div key={report.id} className="flex flex-col gap-2">
-              {report.reportKind === "watch" && report.grade !== null && (
-                <div>
-                  <WatchGradeBadge grade={report.grade} compact />
-                </div>
-              )}
-              <MarkdownContent content={report.content} />
+          {/* Stream error notice */}
+          {state.streamError !== null && (
+            <div className="shrink-0 border-b px-3 py-2">
+              <Alert variant="destructive">
+                <AlertCircle className="size-4" />
+                <AlertTitle>Unable to load run</AlertTitle>
+                <AlertDescription>{state.streamError}</AlertDescription>
+              </Alert>
             </div>
-          ))}
-        </section>
-      )}
+          )}
 
-      {/* Single-pane workspace */}
-      <div className="flex min-h-0 flex-1 flex-col">{renderWorkspace()}</div>
+          {/* Prominent notices or the complete run log */}
+          {visibleNotices.length > 0 && (
+            <section
+              aria-label="Run notices"
+              className="flex max-h-44 shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 px-3 py-2 text-xs"
+            >
+              {visibleNotices.map(({ notice, isRedWatch }) => {
+                const coderLabel =
+                  notice.laneId !== null && isChainLaneId(state, notice.laneId)
+                    ? resolveLaneIdentityForRound(
+                        state,
+                        notice.laneId,
+                        notice.roundId,
+                      ).label
+                    : null
+                return (
+                  <div
+                    key={notice.id}
+                    data-red-watch-notice={isRedWatch ? "true" : undefined}
+                    className={cn(
+                      "flex items-start gap-2 rounded border px-2.5 py-1.5 font-mono text-[11px]",
+                      isRedWatch
+                        ? "border-destructive/45 bg-destructive/10 text-foreground"
+                        : notice.level === "warning" ||
+                            notice.text.includes("Direct fix landed:")
+                          ? "border-warning/40 bg-warning-muted/50 text-foreground"
+                          : "border-border bg-card text-foreground",
+                    )}
+                  >
+                    {notice.level === "warning" ? (
+                      <AlertTriangle
+                        className={cn(
+                          "mt-0.5 size-3.5 shrink-0",
+                          isRedWatch ? "text-destructive" : "text-warning",
+                        )}
+                      />
+                    ) : (
+                      <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                    )}
+                    {coderLabel !== null && (
+                      <span
+                        data-notice-coder={notice.laneId ?? undefined}
+                        className="shrink-0 rounded bg-secondary px-1.5 py-0.5 font-sans text-[10px] font-medium text-muted-foreground"
+                      >
+                        {coderLabel}
+                      </span>
+                    )}
+                    <span className="whitespace-pre-wrap">{notice.text}</span>
+                  </div>
+                )
+              })}
+            </section>
+          )}
+
+          {/* Standalone reports without a slot (fallback) */}
+          {state.standaloneReports.length > 0 && (
+            <section
+              aria-label="Run reports"
+              className="flex max-h-60 shrink-0 flex-col gap-2 overflow-y-auto border-b bg-card px-3 py-2"
+            >
+              {state.standaloneReports.map((report) => (
+                <div key={report.id} className="flex flex-col gap-2">
+                  {report.reportKind === "watch" && report.grade !== null && (
+                    <div>
+                      <WatchGradeBadge grade={report.grade} compact />
+                    </div>
+                  )}
+                  <MarkdownContent content={report.content} />
+                </div>
+              ))}
+            </section>
+          )}
+
+          {renderReadingPane()}
+        </div>
+      </div>
     </main>
   )
 }

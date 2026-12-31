@@ -455,15 +455,18 @@ test("watch slot header, phase chip, round pill, report card and red-watch notic
   const round2Pill = container.querySelector('[data-round-pill="round-2"]')
   assert.equal(round1Pill?.getAttribute("data-watch-grade"), "amber")
   assert.equal(round2Pill?.getAttribute("data-watch-grade"), "red")
-  assert.ok(!/ring-destructive/.test(round2Pill?.className ?? ""))
+  assert.ok(round1Pill?.classList.contains("nav-tone-ruling"))
+  assert.ok(!round1Pill.classList.contains("nav-live-pulse"))
+  assert.ok(round2Pill?.classList.contains("nav-tone-failed"))
 
-  // Watch phase chip carries red dot metadata without outline rings or inline grade word.
+  // The model chip keeps the grade colour without an inline grade word.
   const watchChip = container.querySelector(
     '[data-phase-pill="round-2::watch"]',
   )
   assert.equal(watchChip?.getAttribute("data-watch-grade"), "red")
-  assert.equal(watchChip?.textContent, "watch (atx)")
-  assert.ok(!/ring-destructive/.test(watchChip?.className ?? ""))
+  assert.equal(watchChip?.textContent, "atx")
+  assert.ok(watchChip?.classList.contains("nav-tone-failed"))
+  assert.equal(watchChip.getAttribute("aria-pressed"), "true")
 
   // Finished watch slot header omits status and grade pills while leaving Follow off.
   const watchSection = container.querySelector('section[data-slot-key="watch"]')
@@ -490,9 +493,13 @@ test("watch slot header, phase chip, round pill, report card and red-watch notic
       .some((token) => token === "border" || token.startsWith("border-")),
   )
 
-  // Red-watch warning notice renders prominently above the workspace without expanding Run log.
+  // Only the pane column gains a warning when the red round is shown.
   const redNotice = container.querySelector('[data-red-watch-notice="true"]')
   assert.ok(redNotice)
+  assert.ok(redNotice.closest("[data-pane-column]"))
+  const stages = container.querySelector('[data-nav-column="stages"]')
+  assert.ok(stages)
+  const stageText = stages.textContent
   assert.match(
     redNotice.textContent ?? "",
     /Auditor sequence stopped: the watch graded red\./,
@@ -507,6 +514,15 @@ test("watch slot header, phase chip, round pill, report card and red-watch notic
   )
   assert.ok(container.querySelector('main [data-status="red-watch"]'))
   assert.equal(container.querySelector("[data-red-watch-notice]"), null)
+
+  assert.equal(stages.textContent, stageText)
+  assert.equal(stages.querySelectorAll("button")[1], round2Pill)
+  const amberChip = container.querySelector(
+    '[data-phase-pill="round-1::watch"]',
+  )
+  assert.ok(amberChip)
+  assert.ok(amberChip.classList.contains("nav-tone-ruling"))
+  assert.ok(!amberChip.classList.contains("nav-live-pulse"))
 
   // Even a log containing only the stop notice is available from any round.
   const runLog = [...container.querySelectorAll("button")].find((button) =>
@@ -768,7 +784,8 @@ test("green watch renders green badge while failed watch keeps FAILED status wit
     '[data-phase-pill="round-1::watch"]',
   )
   assert.equal(greenChip?.getAttribute("data-watch-grade"), "green")
-  assert.equal(greenChip?.textContent, "watch (atx)")
+  assert.equal(greenChip?.textContent, "atx")
+  assert.ok(greenChip?.classList.contains("nav-tone-done"))
   const greenWatchSection = container.querySelector(
     'section[data-slot-key="watch"]',
   )
@@ -786,7 +803,7 @@ test("green watch renders green badge while failed watch keeps FAILED status wit
   )
 })
 
-test("seed-try chain red-watch warning renders prominently above the workspace with red-watch status on the coder entry and coloured strip", async (t) => {
+test("a red watch colours the coder round opener and shows the warning only beside that round", async (t) => {
   const { container, click, latestSource } = await mountViewer(
     t,
     "/runs/seed-red",
@@ -861,7 +878,7 @@ test("seed-try chain red-watch warning renders prominently above the workspace w
       roundId: "chain-2-round-1",
       name: "R1",
       title: "Chain 2 round 1",
-      label: "R1",
+      label: "Round 1",
       target: "try-fix-lock-2",
       spanLabel: "chain 2",
       openingNote: null,
@@ -906,7 +923,7 @@ test("seed-try chain red-watch warning renders prominently above the workspace w
       roundId: "chain-1-round-1",
       name: "R1",
       title: "Chain 1 round 1",
-      label: "R1",
+      label: "Round 1",
       target: "try-fix-lock-1",
       spanLabel: "chain 1",
       openingNote: null,
@@ -1003,13 +1020,11 @@ test("seed-try chain red-watch warning renders prominently above the workspace w
     runStream.emitMessage(SSE_EVENT_RUN_END, { run: runSummary })
   })
 
-  // Coder 1 in the lane bar shows red watch status and red grade metadata.
-  const coder1 = container.querySelector('[data-coder-entry="chain-1"]')
+  const coder1 = container.querySelector('[data-round-pill="chain-1-round-1"]')
   assert.ok(coder1)
-  assert.equal(
-    coder1.querySelector("[data-coder-status]")?.textContent,
-    "red watch",
-  )
+  assert.equal(coder1.textContent, "›")
+  assert.match(coder1.getAttribute("aria-label") ?? "", /Coder 1.*red watch/)
+  assert.ok(coder1.classList.contains("nav-tone-failed"))
   assert.equal(coder1.getAttribute("data-nav-state"), "failed")
   assert.equal(coder1.getAttribute("data-watch-grade"), "red")
   assert.equal(
@@ -1052,7 +1067,7 @@ test("seed-try chain red-watch warning renders prominently above the workspace w
     /paused because the watch graded red/,
   )
 
-  await click(container.querySelector('[data-coder-entry="chain-2"]'))
+  await click(container.querySelector('[data-round-pill="chain-2-round-1"]'))
   assert.equal(container.querySelector("[data-red-watch-notice]"), null)
   await click(coder1)
   assert.ok(container.querySelector("[data-red-watch-notice]"))

@@ -493,7 +493,7 @@ test("History run opens on the phase that started last, even when an earlier-sta
     roundId: "r1",
     name: "R1",
     title: "R1",
-    label: "R1",
+    label: "Round 1",
     target: "demo",
     spanLabel: "round",
     openingNote: null,
@@ -727,23 +727,19 @@ test("container clicks match shown phase with auditor-position, capability-tag a
     slotId: makeSlotId("r2", "vet 2 atx"),
   })
 
-  // Test 2 (capability tag): on L2's vet (atx) in R2, clicking L1 opens L1's vet (atx)
-  // rather than L1's later vet (abx) (mirroring log 5606fabe).
+  // Each chip, including one on another track, directly holds its item.
   state = runViewReducer(state, {
-    type: "select-audit-lane",
-    roundId: "r2",
-    auditor: 1,
+    type: "select-item",
+    item: { kind: "slot", slotId: makeSlotId("r2", "vet 1 atx") },
   })
   assert.deepEqual(resolveShownItem(state), {
     kind: "slot",
     slotId: makeSlotId("r2", "vet 1 atx"),
   })
 
-  // Clicking Σ from L1's vet falls back to Σ's newest item (`fix`).
   state = runViewReducer(state, {
-    type: "select-audit-lane",
-    roundId: "r2",
-    auditor: null,
+    type: "select-item",
+    item: { kind: "slot", slotId: makeSlotId("r2", "fix") },
   })
   assert.deepEqual(resolveShownItem(state), {
     kind: "slot",
@@ -768,7 +764,7 @@ test("container clicks match shown phase with auditor-position, capability-tag a
   })
 })
 
-test("buildRunNavigation builds two-level lane bar, coder clicks, phase labels, parallel sibling outlines and urgency marks", () => {
+test("stages show both coders and all auditor tracks, ending the shorter track until a join", () => {
   const t0 = 4_000_000
   let state = createInitialRunState("seed-nav")
   let seq = 0
@@ -829,7 +825,7 @@ test("buildRunNavigation builds two-level lane bar, coder clicks, phase labels, 
     roundId: "b1",
     name: "Build 1",
     title: "Build 1",
-    label: "build 1",
+    label: "Build",
     target: "try-fix-lock-1",
     spanLabel: "build 1",
     openingNote: null,
@@ -914,7 +910,7 @@ test("buildRunNavigation builds two-level lane bar, coder clicks, phase labels, 
     roundId: "c1-r1",
     name: "R1",
     title: "Chain 1 R1",
-    label: "R1",
+    label: "Round 1",
     target: "try-fix-lock-1",
     spanLabel: "chain 1",
     openingNote: null,
@@ -996,6 +992,11 @@ test("buildRunNavigation builds two-level lane bar, coder clicks, phase labels, 
     reportPath: null,
     clock: clock(0, 20, 45, "chain 1"),
   })
+  const live = buildRunNavigation(state, t0 + 91).phaseGraph
+  assert.ok(live)
+  assert.equal(live.rows[0].cells[1].items[0].state, "running")
+  assert.equal(live.rows[1].cells[1].items.length, 0)
+  assert.equal(live.rows[1].cells[1].stem, false)
   feed({
     runId: "seed-nav",
     timestamp: t0 + 95,
@@ -1018,7 +1019,7 @@ test("buildRunNavigation builds two-level lane bar, coder clicks, phase labels, 
     roundId: "b2",
     name: "Build 2",
     title: "Build 2",
-    label: "build 2",
+    label: "Build",
     target: "try-fix-lock-2",
     spanLabel: "build 2",
     openingNote: null,
@@ -1052,76 +1053,46 @@ test("buildRunNavigation builds two-level lane bar, coder clicks, phase labels, 
     clock: clock(0, 0, 0, "build 2"),
   })
 
-  // Before any try-report starts, coder bar shows C1 and C2 (no Σ), with L1 & L2 indented under C1.
   const nav = buildRunNavigation(state, t0 + 1_000)
-  assert.equal(nav.hasCoderBar, true)
-  assert.equal(nav.hasAuditLaneBar, true)
-  assert.equal(nav.showLaneBar, true)
+  const rows = nav.stageColumn.sections[0].rows
   assert.deepEqual(
-    nav.coders.map((c) => [c.label, c.selected, c.statusText, c.state]),
-    [
-      ["C1", true, "auditing", "running"],
-      ["C2", false, "building", "running"],
-    ],
-  )
-  assert.deepEqual(
-    nav.coders[0].auditLanes.map((l) => [
-      l.label,
-      l.selected,
-      l.state,
-      l.runningPhase,
-      l.tooltip.name,
-      l.tooltip.modelLine,
-      l.tooltip.statusText,
+    rows.map((row) => [
+      row.label,
+      ...row.cells.map((cell) => cell.items[0]?.label),
     ]),
     [
-      [
-        "L1",
-        true,
-        "running",
-        "vet",
-        "Auditor 1",
-        "claude claude-fable-5-2 xhigh",
-        "running",
-      ],
-      [
-        "L2",
-        false,
-        "finished",
-        null,
-        "Auditor 2",
-        "codex gpt-6.3-astra xhigh",
-        "finished",
-      ],
+      ["Build", "abx", "gbx"],
+      ["Round 1", "›", undefined],
     ],
   )
-  assert.equal(nav.coders[1].auditLanes.length, 0)
-  // Round strip shows C1's rounds only; build 1 is folded.
+  assert.match(rows[0].cells[0].items[0].tooltip, /Coder 1.*auditing/)
+  assert.match(rows[0].cells[1].items[0].tooltip, /Coder 2.*building/)
+  assert.equal(rows[1].cells[1].through, false)
+  assert.equal(rows[1].cells[0].items[0].selected, true)
+  assert.equal(nav.clockLabel, "Round 1")
+  assert.ok(nav.phaseGraph)
+  const [audit, vet] = nav.phaseGraph.rows
   assert.deepEqual(
-    nav.rounds.map((r) => [r.roundId, r.selected, r.folded !== null]),
-    [
-      ["b1", false, true],
-      ["c1-r1", true, false],
-    ],
+    audit.cells.map((cell) => cell.items[0].label),
+    ["atx", "otx"],
   )
-  // Phase row for L1 shows audit (atx) followed by parallel sibling group [vet (otx), vet (gtx)].
-  assert.equal(nav.phaseRowUnits.length, 2)
-  assert.equal(nav.phaseRowUnits[0].kind, "single")
-  assert.equal(
-    nav.phaseRowUnits[0].kind === "single"
-      ? nav.phaseRowUnits[0].item.label
-      : null,
-    "audit (atx)",
+  assert.match(
+    audit.cells[0].items[0].tooltip,
+    /Auditor 1.*claude claude-fable-5-2 xhigh.*running/,
   )
-  assert.equal(nav.phaseRowUnits[1].kind, "parallel")
+  assert.match(
+    audit.cells[1].items[0].tooltip,
+    /Auditor 2.*codex gpt-6.3-astra xhigh.*finished/,
+  )
   assert.deepEqual(
-    nav.phaseRowUnits[1].kind === "parallel"
-      ? nav.phaseRowUnits[1].items.map((item) => item.label)
-      : null,
-    ["vet (otx)", "vet (gtx)"],
+    vet.cells[0].items.map((item) => item.label),
+    ["otx", "gtx"],
   )
+  assert.equal(vet.cells[1].items.length, 0)
+  assert.equal(vet.cells[1].stem, false)
+  assert.equal(vet.cells[1].through, false)
 
-  // Try report starts -> coder-level Σ appears; clicking Σ shows report round in strip.
+  // A report joins both builds, even when only one has a round here.
   feed({
     runId: "seed-nav",
     timestamp: t0 + 200,
@@ -1130,13 +1101,22 @@ test("buildRunNavigation builds two-level lane bar, coder clicks, phase labels, 
     roundId: "try-report-1",
     name: "Try report",
     title: "Try report",
-    label: "report",
+    label: "Report",
     target: "fix-lock",
     spanLabel: "report",
     openingNote: null,
     logPath: "/tmp/report.log",
     markdownPath: null,
-    phases: [],
+    phases: [
+      {
+        phase: "try-report",
+        slotKey: "try-report",
+        assistant: "claude",
+        model: "claude-fable-5-2",
+        effort: "xhigh",
+        source: "settings",
+      },
+    ],
     stopAfter: false,
   })
   feed({
@@ -1154,39 +1134,23 @@ test("buildRunNavigation builds two-level lane bar, coder clicks, phase labels, 
     reportPath: null,
     clock: clock(0, 0, 0, "report"),
   })
-  state = runViewReducer(state, { type: "select-coder", chainLaneId: null })
-  const reportNav = buildRunNavigation(state, t0 + 1_000)
-  assert.deepEqual(
-    reportNav.coders.map((c) => [c.label, c.selected]),
-    [
-      ["C1", false],
-      ["C2", false],
-      ["Σ", true],
-    ],
-  )
-  assert.deepEqual(
-    reportNav.rounds.map((r) => r.roundId),
-    ["try-report-1"],
-  )
-  assert.equal(
-    reportNav.phaseRowUnits[0]?.kind === "single"
-      ? reportNav.phaseRowUnits[0].item.label
-      : null,
-    "try-report (atx)",
-  )
-
-  // Clicking C2 opens C2's newest round (b2, folded -> no phase row).
   state = runViewReducer(state, {
-    type: "select-coder",
-    chainLaneId: "chain-2",
+    type: "select-round",
+    roundId: "try-report-1",
   })
+  const reportNav = buildRunNavigation(state, t0 + 1_000)
+  const joined = reportNav.stageColumn.sections[0].rows
+  assert.equal(joined[1].cells[1].through, true)
+  assert.equal(joined[2].connector?.kind, "join")
+  assert.equal(joined[2].cells[0].items[0].label, "atx")
+  assert.equal(reportNav.phaseGraph, null)
+  state = runViewReducer(state, { type: "select-round", roundId: "b2" })
   const c2Nav = buildRunNavigation(state, t0 + 1_000)
   assert.equal(c2Nav.shownRoundId, "b2")
-  assert.equal(c2Nav.showPhaseRow, false)
-  assert.equal(c2Nav.rounds[0]?.folded?.tag, "gbx")
+  assert.equal(c2Nav.phaseGraph, null)
 })
 
-test("one-coder seed try hides coder bar and status word, listing coder rounds and report rounds in start order", () => {
+test("one-coder seed try lists builds and reports in start order", () => {
   const t0 = 5_000_000
   let state = createInitialRunState("one-coder")
   let seq = 0
@@ -1230,7 +1194,7 @@ test("one-coder seed try hides coder bar and status word, listing coder rounds a
     roundId: "b1",
     name: "Build 1",
     title: "Build 1",
-    label: "build 1",
+    label: "Build",
     target: "try-demo-1",
     spanLabel: "build 1",
     openingNote: null,
@@ -1275,7 +1239,7 @@ test("one-coder seed try hides coder bar and status word, listing coder rounds a
     roundId: "rep-1",
     name: "Report",
     title: "Report",
-    label: "report",
+    label: "Report",
     target: "demo",
     spanLabel: "report",
     openingNote: null,
@@ -1301,10 +1265,11 @@ test("one-coder seed try hides coder bar and status word, listing coder rounds a
   })
 
   const nav = buildRunNavigation(state, t0 + 100)
-  assert.equal(nav.hasCoderBar, false)
-  assert.equal(nav.showLaneBar, false)
+  assert.equal(nav.stageColumn.coderCount, 1)
   assert.deepEqual(
-    nav.rounds.map((r) => [r.roundId, r.state]),
+    nav.stageColumn.sections[0].rows.flatMap((row) =>
+      row.cells[0].items.map((item) => [item.id, item.state]),
+    ),
     [
       ["b1", "finished"],
       ["rep-1", "running"],
@@ -1312,7 +1277,7 @@ test("one-coder seed try hides coder bar and status word, listing coder rounds a
   )
 })
 
-test("phase labels preserve designer numbers, keep runner steps plain and ungrouped, and show single-lane continued rounds without a lane bar", () => {
+test("phase rows keep designer numbers, separate runner steps and show kept audits on active tracks", () => {
   const t0 = 6_000_000
   let state = createInitialRunState("labels-1")
   let seq = 0
@@ -1391,23 +1356,21 @@ test("phase labels preserve designer numbers, keep runner steps plain and ungrou
   }
 
   const nav = buildRunNavigation(state, t0 + 200)
-  assert.equal(nav.showLaneBar, false)
   assert.deepEqual(
-    nav.phaseRowUnits.map((unit) =>
-      unit.kind === "parallel"
-        ? `parallel:${unit.phase}:[${unit.items.map((i) => i.label).join(",")}]`
-        : `single:${unit.item.label}`,
-    ),
+    nav.phaseGraph?.rows.map((row) => [
+      row.label,
+      ...row.cells[0].items.map((i) => i.label),
+    ]),
     [
-      "parallel:design:[design 1 (atx),design 2 (otx)]",
-      "single:pick (atx)",
-      "single:try 1",
-      "single:pnpm check",
+      ["Design", "#1 atx", "#2 otx"],
+      ["Pick", "atx"],
+      ["Step", "try 1"],
+      ["Step", "pnpm check"],
     ],
   )
 
   // Continued multi-auditor round where only auditor 2 ran vet + shared fix:
-  // no lane bar, audit 2 kept shows before vet 2 and fix, audit 1 kept stays hidden.
+  // Only the kept audit on the active track appears before vet and fix.
   let cont = createInitialRunState("cont-1")
   const feedC = (event: ViewerEvent) => {
     cont = runViewReducer(cont, { type: "viewer-event", event })
@@ -1459,7 +1422,7 @@ test("phase labels preserve designer numbers, keep runner steps plain and ungrou
   })
   // Before any live slot starts, kept audits do not open the round or show up.
   assert.equal(getVisibleKeptSlotsForRound(cont, "r2").length, 0)
-  assert.equal(buildRunNavigation(cont, t0 + 10).rounds.length, 0)
+  assert.equal(buildRunNavigation(cont, t0 + 10).stageColumn.sections.length, 0)
 
   feedC({
     runId: "cont-1",
@@ -1493,16 +1456,11 @@ test("phase labels preserve designer numbers, keep runner steps plain and ungrou
   })
 
   const contNav = buildRunNavigation(cont, t0 + 50)
-  assert.equal(contNav.showLaneBar, false)
   assert.deepEqual(
-    contNav.phaseRowUnits.map((u) =>
-      u.kind === "single" ? [u.item.kind, u.item.label] : null,
+    contNav.phaseGraph?.rows.map((row) =>
+      row.cells[0].items.map((item) => [item.kind, item.label]),
     ),
-    [
-      ["kept", "audit (otx)"],
-      ["slot", "vet (abx)"],
-      ["slot", "fix (otx)"],
-    ],
+    [[["kept", "otx"]], [["slot", "abx"]], [["slot", "otx"]]],
   )
 })
 
@@ -1649,7 +1607,7 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
     roundId: "r1",
     name: "R1",
     title: "Earlier R1",
-    label: "R1",
+    label: "Round 1",
     target: "demo",
     spanLabel: "round",
     openingNote: null,
@@ -1763,7 +1721,7 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
     roundId: "r1",
     name: "R1",
     title: "Continued R1",
-    label: "R1",
+    label: "Round 1",
     target: "demo",
     spanLabel: "round",
     openingNote: null,
@@ -1878,14 +1836,16 @@ test("reducer prefixes earlier run rounds, applies earlier-run-end, isolates not
     null,
   )
 
-  // Earlier round keeps its disconnected status on L1 tooltip.
+  // The earlier round keeps its disconnected status in the auditor tooltip.
   state = runViewReducer(state, {
     type: "select-round",
     roundId: earlierRoundId,
   })
   const earlierNav = buildRunNavigation(state, t0 + 500)
-  assert.equal(earlierNav.auditLanes[0]?.tooltip.statusText, "disconnected")
-  assert.equal(earlierNav.auditLanes[1]?.state, "stopped")
+  const audits = earlierNav.phaseGraph?.rows[0].cells
+  assert.ok(audits)
+  assert.match(audits[0].items[0].tooltip, /disconnected/)
+  assert.equal(audits[1].items[0].state, "stopped")
 })
 
 test("clocks, ruling pause, deduplication, resumed slots, slot-outcome and chain auditor lane facts work across events", () => {
@@ -1931,7 +1891,7 @@ test("clocks, ruling pause, deduplication, resumed slots, slot-outcome and chain
     roundId: "c1-r1",
     name: "R1",
     title: "R1",
-    label: "R1",
+    label: "Round 1",
     target: "try-demo-1",
     spanLabel: "chain 1",
     openingNote: null,
@@ -1985,7 +1945,7 @@ test("clocks, ruling pause, deduplication, resumed slots, slot-outcome and chain
   assert.equal(fixSlot.items.length, 1)
   assert.equal(computeSlotElapsedMs(state, fixSlot, t0 + 1_040), 1_110)
   assert.equal(computeRoundClockMs(state, "c1-r1", t0 + 1_040), 1_210)
-  assert.equal(computeCoderClockMs(state, "chain-1", t0 + 1_040), 1_310)
+  assert.equal(computeCoderClockMs(state, "chain-1", 0, t0 + 1_040), 1_310)
   assert.equal(computeAuditLaneClockMs(state, "c1-r1", null, t0 + 1_040), 1_210)
 
   // Ruling pauses clock on chain-1, creates a waiting ruling item and names Coder 1 for the chip.
@@ -2014,7 +1974,7 @@ test("clocks, ruling pause, deduplication, resumed slots, slot-outcome and chain
     rulingId: state.rulings[0].id,
   })
   assert.equal(computeSlotElapsedMs(state, fixSlot, t0 + 5_040), 110)
-  assert.equal(computeCoderClockMs(state, "chain-1", t0 + 5_040), 310)
+  assert.equal(computeCoderClockMs(state, "chain-1", 0, t0 + 5_040), 310)
 
   // Resuming fix restarts slotMs near zero while spanMs continues; adds a resumed divider and preserves startedSeq.
   feed(6, {
@@ -2492,19 +2452,13 @@ test("ruling requests stay as ordered entries, follow oldest wait, advance by la
   })
 
   const navDuringFirst = buildRunNavigation(state, t0 + 45)
-  assert.equal(navDuringFirst.hasAuditLaneBar, true)
-  const sharedLane = navDuringFirst.auditLanes.find((l) => l.kind === "shared")
-  assert.ok(sharedLane)
-  assert.equal(sharedLane.selected, true)
-  assert.equal(sharedLane.state, "awaiting-ruling")
-  assert.equal(sharedLane.isWaitingRuling, true)
-  assert.equal(navDuringFirst.phaseRowUnits.length, 1)
-  assert.equal(navDuringFirst.phaseRowUnits[0]?.kind, "single")
-  if (navDuringFirst.phaseRowUnits[0]?.kind === "single") {
-    assert.equal(navDuringFirst.phaseRowUnits[0].item.kind, "ruling")
-    assert.equal(navDuringFirst.phaseRowUnits[0].item.label, "ruling")
-    assert.equal(navDuringFirst.phaseRowUnits[0].item.state, "awaiting-ruling")
-  }
+  const waitingRow = navDuringFirst.phaseGraph?.rows.at(-1)
+  assert.equal(waitingRow?.label, "Ruling")
+  assert.equal(waitingRow?.connector?.kind, "join")
+  const waiting = waitingRow?.cells[0].items[0]
+  assert.equal(waiting?.selected, true)
+  assert.equal(waiting?.label, "waiting")
+  assert.equal(waiting?.state, "awaiting-ruling")
 
   // Answer closes first ruling; follow stays on ended ruling until fix starts.
   feed({
@@ -2594,15 +2548,14 @@ test("ruling requests stay as ordered entries, follow oldest wait, advance by la
   // Phase row in Σ preserves event order: first ruling, fix, second ruling.
   const navTwoRulings = buildRunNavigation(state, t0 + 80)
   assert.deepEqual(
-    navTwoRulings.phaseRowUnits.map((unit) =>
-      unit.kind === "single"
-        ? `${unit.item.kind}:${unit.item.label}:${unit.item.state}`
-        : "parallel",
-    ),
+    navTwoRulings.phaseGraph?.rows.slice(1).map((row) => {
+      const item = row.cells[0].items[0]
+      return [item.kind, item.label, item.state]
+    }),
     [
-      "ruling:ruling:finished",
-      "slot:fix (abx):stopped",
-      "ruling:ruling:awaiting-ruling",
+      ["ruling", "answered", "finished"],
+      ["slot", "abx", "stopped"],
+      ["ruling", "waiting", "awaiting-ruling"],
     ],
   )
 
@@ -2707,7 +2660,7 @@ test("multiple concurrent waits show oldest first, Follow latest returns to olde
     roundId: "c1-r1",
     name: "R1",
     title: "C1 R1",
-    label: "R1",
+    label: "Round 1",
     target: "try-demo-1",
     spanLabel: "chain 1",
     openingNote: null,
@@ -2740,13 +2693,12 @@ test("multiple concurrent waits show oldest first, Follow latest returns to olde
   assert.deepEqual(resolveShownItem(state), { kind: "ruling", rulingId: r1.id })
 
   const navC1 = buildRunNavigation(state, t0 + 20)
-  assert.equal(navC1.rounds.length, 1)
-  assert.equal(navC1.rounds[0]?.roundId, "c1-r1")
-  assert.equal(navC1.rounds[0]?.isWaitingRuling, true)
-  assert.equal(navC1.coders[0]?.disabled, false)
-  assert.equal(navC1.coders[0]?.isWaitingRuling, true)
+  const onlyStage = navC1.stageColumn.sections[0].rows[0].cells[0].items[0]
+  assert.equal(onlyStage.id, "c1-r1")
+  assert.equal(onlyStage.state, "awaiting-ruling")
+  assert.match(onlyStage.tooltip, /awaiting ruling/)
 
-  // Chain 2 opens R1 with a running slot and then a second ruling.
+  // Chain 2 opens a build with a running slot and then a second ruling.
   feed({
     runId: "seed-waits",
     timestamp: t0 + 25,
@@ -2754,8 +2706,8 @@ test("multiple concurrent waits show oldest first, Follow latest returns to olde
     laneId: "chain-2",
     roundId: "c2-r1",
     name: "R1",
-    title: "C2 R1",
-    label: "R1",
+    title: "C2 Build",
+    label: "Build",
     target: "try-demo-2",
     spanLabel: "chain 2",
     openingNote: null,
@@ -2816,13 +2768,19 @@ test("multiple concurrent waits show oldest first, Follow latest returns to olde
 
   // Clicking chain-2 selects r2 (matching shown phase "ruling") and unfolds the single-phase round.
   state = runViewReducer(state, {
-    type: "select-coder",
-    chainLaneId: "chain-2",
+    type: "select-round",
+    roundId: "c2-r1",
   })
   assert.deepEqual(resolveShownItem(state), { kind: "ruling", rulingId: r2.id })
   const navC2 = buildRunNavigation(state, t0 + 45)
-  assert.equal(navC2.rounds[0]?.folded, null)
-  assert.equal(navC2.showPhaseRow, true)
+  assert.equal(
+    navC2.stageColumn.sections[0].rows[0].cells[1].items[0].label,
+    "›",
+  )
+  assert.deepEqual(
+    navC2.phaseGraph?.rows.map((row) => row.label),
+    ["Impl", "Ruling"],
+  )
 
   // Follow latest returns to the oldest waiting ruling (r1).
   state = runViewReducer(state, { type: "follow-latest" })
@@ -2854,8 +2812,14 @@ test("multiple concurrent waits show oldest first, Follow latest returns to olde
     "disconnected, no answer recorded",
   )
   const navDisconnected = buildRunNavigation(disconnectedState, t0 + 65)
-  assert.equal(navDisconnected.rounds[0]?.isWaitingRuling, false)
-  assert.equal(navDisconnected.coders[1]?.isWaitingRuling, false)
+  assert.equal(
+    navDisconnected.phaseGraph?.rows.at(-1)?.cells[0].items[0].label,
+    "stopped",
+  )
+  assert.equal(
+    navDisconnected.stageColumn.sections[0].rows[0].cells[1].items[0].state,
+    "stopped",
+  )
 
   // Interrupted run-finished closes r2 as no-answer (stopped).
   const interruptedState = runViewReducer(state, {

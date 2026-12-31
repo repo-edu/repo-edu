@@ -219,7 +219,7 @@ export function withFileAuditPlace(
   return `${title} (file ${place.file} of ${place.of})`
 }
 
-/** Add the file position to a file-audit round's title and strip label under `run next`. */
+/** Add the file position to a file-audit round's title under `run next`. */
 function withFileAuditRunPlace<R extends Run>(
   run: R,
   place: FileAuditPlace | null,
@@ -228,10 +228,6 @@ function withFileAuditRunPlace<R extends Run>(
   return {
     ...run,
     title: withFileAuditPlace(run.title, place),
-    label:
-      run.label === undefined
-        ? `file ${place.file}`
-        : `file ${place.file} ${run.label}`,
   }
 }
 
@@ -557,6 +553,7 @@ export async function fileAuditStage(
         file: taken.length + 1,
         of: Math.min(call.count, taken.length + files.length),
       }
+      viewer?.emitNotice(null, null, null, "section", `File ${place.file}`)
       const audit = await runOne(
         { roundKind: "implementation", source: next.path },
         releases,

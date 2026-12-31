@@ -759,14 +759,7 @@ test("seed batches share one viewer run and remind about older decisions until k
   const rounds = events.filter((event) => event.type === "round-started")
   assert.deepEqual(
     rounds.map((event) => event.label),
-    [
-      "seed 1 build 1",
-      "seed 1 R1",
-      "seed 1 report",
-      "seed 2 build 1",
-      "seed 2 R1",
-      "seed 2 report",
-    ],
+    ["Build", "Round 1", "Report", "Build", "Round 1", "Report"],
   )
   const reminder = f.visible.at(-1) ?? ""
   assert.match(reminder, /1\. z-priority[\s\S]*2\. create-result/)
